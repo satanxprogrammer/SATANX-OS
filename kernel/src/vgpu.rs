@@ -233,7 +233,8 @@ impl CommandQueue{
   }
   Ok(retired)
  }
-\n pub fn completed_fence(&self)->u64{self.completed_fence}
+
+ pub fn completed_fence(&self)->u64{self.completed_fence}
  pub fn pending_batches(&self)->usize{self.count}
  /// Drop all queued work after device loss. Old resource handles are invalidated.
  pub fn reset(&mut self,resources:&mut ResourceTable){
