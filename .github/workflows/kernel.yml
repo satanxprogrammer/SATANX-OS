@@ -21,3 +21,9 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Build freestanding kernel
         run: cargo build --release -p satanx-kernel --target x86_64-unknown-none
+      - name: Verify Limine request sections
+        run: |
+          readelf -S target/x86_64-unknown-none/release/satanx-kernel | grep -q .limine_requests_start
+          readelf -S target/x86_64-unknown-none/release/satanx-kernel | grep -q .limine_requests
+          readelf -S target/x86_64-unknown-none/release/satanx-kernel | grep -q .limine_requests_end
+          readelf -l target/x86_64-unknown-none/release/satanx-kernel | grep -q LOAD
