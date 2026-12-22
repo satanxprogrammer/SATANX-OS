@@ -15,7 +15,7 @@ The [SATANX programming language and compiler](https://github.com/satanxprogramm
 
 ## Current engineering state
 
-**Early freestanding kernel with an interactive serial terminal.** The terminal accepts serial-console input and provides a small built-in command runtime; it is not yet a graphical terminal or a userspace process shell.
+**Early freestanding kernel with an interactive serial terminal.** The terminal accepts serial-console input and provides a built-in shell with a bounded volatile RAM filesystem. Files are lost on reboot. It is not yet a graphical terminal, persistent disk filesystem, or userspace process shell.
 
 - [x] Dedicated OS repository and Rust workspace
 - [x] Freestanding x86-64 kernel entry point
@@ -23,7 +23,10 @@ The [SATANX programming language and compiler](https://github.com/satanxprogramm
 - [x] Limine framebuffer and memory-map request structures
 - [x] Initial framebuffer splash fill
 - [x] Interactive COM1 serial terminal with line input, backspace, Ctrl+C, and bounded input
-- [x] Built-in commands: help, clear, echo, uname, version, mem, and run demo
+- [x] Built-in commands: help, clear, echo, uname, version, mem, pwd, cd, ls, mkdir, touch, cat, write, rm, and run demo
+- [x] Bounded in-memory filesystem (32 entries; files up to 512 bytes; volatile)
+- [ ] Persistent disk filesystem and block-device drivers
+- [ ] Arbitrary ELF executable loading and process execution
 - [ ] Automated QEMU terminal input/command regression checks passing
 - [ ] VMware and VirtualBox boot/display/input verification
 - [ ] Memory manager, interrupts, scheduler, and userspace
