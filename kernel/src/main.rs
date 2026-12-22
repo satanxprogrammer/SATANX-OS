@@ -7,6 +7,7 @@ use core::ptr::{addr_of, read_volatile, write_volatile};
 
 mod ramfs;
 mod memory;
+mod heap;
 
 const COM1: u16 = 0x3F8;
 const LIMINE_COMMON_MAGIC_0: u64 = 0xc7b1_dd30_df4c_8b88;
@@ -287,6 +288,14 @@ fn initialize_hhdm() {
     serial_write("\n");
 }
 
+fn report_heap() {
+    serial_write("Kernel heap: used=");
+    serial_write_u64(heap::ALLOCATOR.used() as u64);
+    serial_write(" bytes capacity=");
+    serial_write_u64(heap::HEAP_SIZE as u64);
+    serial_write(" bytes\n");
+}
+
 fn report_hhdm() {
     let offset = unsafe { core::ptr::addr_of!(HHDM_OFFSET).read_volatile() };
     if offset == 0 {
@@ -363,7 +372,19 @@ fn allocate_physical_frame_command() {
         Some(address) => {
             serial_write("Allocated physical frame at ");
             serial_write_hex(address);
-            serial_write(" (not mapped or dereferenced)\n");
+            let offset = unsafe { core::ptr::addr_of!(HHDM_OFFSET).read_volatile() };
+            if offset == 0 {
+                serial_write(" (HHDM unavailable; frame not touched)\n");
+            } else {
+                match unsafe { memory::zero_frame(offset, address) } {
+                    Ok(()) => serial_write(" (mapped and zeroed through HHDM)\n"),
+                    Err(error) => {
+                        serial_write(" (frame clear failed: ");
+                        serial_write(error);
+                        serial_write(")\n");
+                    }
+                }
+            }
         }
         None => serial_write("No physical frames available\n"),
     }
@@ -441,6 +462,7 @@ fn execute_command(line: &str, cwd: &mut [u8; 96], cwd_len: &mut usize) {
         "frames" => print_frame_allocator_stats(),
         "palloc" => allocate_physical_frame_command(),
         "hhdm" => report_hhdm(),
+        "heap" => report_heap(),
         "pwd" => { serial_write(current); serial_write("\n"); }
         "cd" => {
             let mut path = [0u8; 96];
