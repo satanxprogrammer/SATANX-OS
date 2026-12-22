@@ -17,6 +17,8 @@ The [SATANX programming language and compiler](https://github.com/satanxprogramm
 
 **Early freestanding kernel with an experimental graphical desktop prototype and interactive COM1 serial terminal.** The kernel boots through Limine in BIOS and UEFI QEMU tests, initializes the framebuffer, validates the memory map, and exposes a built-in shell with a bounded volatile RAM filesystem. The desktop work now includes a double-buffered framebuffer surface, a polling PS/2 mouse and keyboard path, a visible guest cursor, a retained window-state model, draggable/resizable/minimizable windows, four workspaces, a launcher, and initial application surfaces. Those surfaces are still prototypes: the compositor, scalable font/icon pipeline, full input stack, graphical terminal, and functional applications remain unfinished.
 
+Desktop prototype shortcuts: **Super+1–4** switch workspaces, **Super+Space** opens the launcher, **Super+G** toggles tiling/floating, **Super+V** cycles themes, **Alt+Tab** cycles windows, **Alt+Enter** opens the terminal panel, and **Alt+F4** closes the focused window.
+
 - [x] Dedicated OS repository and Rust workspace
 - [x] Freestanding x86-64 kernel entry point and CI build verification
 - [x] Limine boot protocol integration and reproducible hybrid BIOS/UEFI ISO assembly
