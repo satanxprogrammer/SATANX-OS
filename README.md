@@ -27,7 +27,8 @@ The [SATANX programming language and compiler](https://github.com/satanxprogramm
 - [x] Bounded in-memory filesystem (32 entries; files up to 512 bytes; volatile)
 - [ ] Persistent disk filesystem and block-device drivers
 - [ ] Arbitrary ELF executable loading and process execution
-- [ ] Automated QEMU terminal input/command regression checks passing
+- [x] Basic QEMU terminal input/command regression suite passing in CI
+- [ ] Extended relative-path, repeated-separator, and parent-traversal regression cases (added; awaiting CI)
 - [ ] VMware and VirtualBox boot/display/input verification
 - [ ] Memory manager, interrupts, scheduler, and userspace
 - [ ] SATANX VGPU and adapter-specific backends
