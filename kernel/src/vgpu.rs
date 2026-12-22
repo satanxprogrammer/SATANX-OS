@@ -89,6 +89,13 @@ impl ResourceTable{
   self.used=self.used.saturating_sub(bytes);Ok(())
  }
  pub fn used_bytes(&self)->u64{self.used}
+ pub fn reset(&mut self){
+  for e in &mut self.entries{
+   e.generation=e.generation.wrapping_add(1).max(1);
+   e.alive=false;e.bytes=0;e.last_fence=0;
+  }
+  self.used=0;
+ }
  pub fn live_count(&self)->usize{self.entries.iter().filter(|e|e.alive).count()}
 }
 
@@ -185,12 +192,13 @@ impl CommandQueue{
   if bytes.len()>MAX_BATCH_BYTES{return Err(VgpuError::CommandTooLarge);}
   let summary=validate_batch(bytes,resources,self.next_sequence)?;
   let fence=self.next_fence;
+  let next_fence=self.next_fence.checked_add(1).ok_or(VgpuError::InvalidFence)?;
+  let next_sequence=self.next_sequence.checked_add(summary.commands as u64).ok_or(VgpuError::InvalidSequence)?;
   mark_batch_resources(bytes,fence,resources)?;
   let batch=&mut self.batches[self.tail];batch.bytes[..bytes.len()].copy_from_slice(bytes);
   batch.len=bytes.len();batch.fence=fence;batch.ready=true;
   self.tail=(self.tail+1)%MAX_QUEUED_BATCHES;self.count+=1;
-  self.next_fence=self.next_fence.checked_add(1).ok_or(VgpuError::InvalidFence)?;
-  self.next_sequence=self.next_sequence.checked_add(summary.commands as u64).ok_or(VgpuError::InvalidSequence)?;
+  self.next_fence=next_fence;self.next_sequence=next_sequence;
   Ok(fence)
  }
  /// Backend obtains the oldest validated batch and submits it to its device.
@@ -234,4 +242,35 @@ fn mark_batch_resources(bytes:&[u8],fence:u64,resources:&mut ResourceTable)->Res
   offset=offset.checked_add(size).ok_or(VgpuError::InvalidCommandSize)?;
  }
  Ok(())
+}
+
+#[cfg(test)]
+mod queue_tests{
+ use super::*;
+ #[test]fn queue_fence_protects_resources_until_completion(){
+  let mut resources=ResourceTable::new(4096);
+  let pipeline=resources.create(ResourceKind::Pipeline,256).unwrap();
+  let buffer=resources.create(ResourceKind::Buffer,512).unwrap();
+  let mut payload=tests::allocless::Bytes::new();
+  payload.extend(&pipeline.0.to_le_bytes());payload.extend(&buffer.0.to_le_bytes());payload.extend(&3u32.to_le_bytes());payload.extend(&0u32.to_le_bytes());
+  let bytes=tests::command(OP_DRAW,1,payload.as_slice());
+  let mut queue=CommandQueue::new();
+  let fence=queue.submit(bytes.as_slice(),&mut resources).unwrap();
+  assert_eq!(fence,1);assert_eq!(queue.pending_batches(),1);
+  assert_eq!(resources.destroy(pipeline,0),Err(VgpuError::ResourceBusy));
+  let (submitted_fence,submitted_bytes)=queue.next_submission().unwrap();
+  assert_eq!(submitted_fence,fence);assert_eq!(submitted_bytes,bytes.as_slice());
+  queue.complete(fence).unwrap();assert_eq!(queue.completed_fence(),fence);
+  resources.destroy(pipeline,queue.completed_fence()).unwrap();
+  resources.destroy(buffer,queue.completed_fence()).unwrap();
+  assert_eq!(resources.used_bytes(),0);
+ }
+ #[test]fn reset_invalidates_resource_handles_and_drops_batches(){
+  let mut resources=ResourceTable::new(1024);
+  let handle=resources.create(ResourceKind::Buffer,64).unwrap();
+  let mut queue=CommandQueue::new();
+  queue.reset(&mut resources);
+  assert_eq!(resources.validate(handle,ResourceKind::Buffer),Err(VgpuError::StaleHandle));
+  assert_eq!(queue.pending_batches(),0);
+ }
 }
