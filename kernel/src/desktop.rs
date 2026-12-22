@@ -681,6 +681,43 @@ mod tests {
         assert_eq!(d.pointer_down(440,220+38+5*34+8),DesktopAction::Redraw);
         assert_eq!(d.layout(),LayoutMode::Floating);
     }
+
+    #[test] fn titlebar_minimize_button_hides_window_and_dock_restores_it() {
+        let mut d=Desktop::new(1280,800);
+        d.open(App::Terminal);
+        let r=d.windows()[0].bounds;
+        assert_eq!(d.pointer_move(r.x+r.width-86,r.y+16),DesktopAction::Redraw);
+        assert_eq!(d.hovered(),Some(HoverTarget::WindowMinimize(App::Terminal)));
+        assert_eq!(d.pointer_down(r.x+r.width-86,r.y+16),DesktopAction::Redraw);
+        assert!(!d.windows()[0].visible);
+        assert_eq!(d.open(App::Terminal),DesktopAction::Redraw);
+        assert!(d.windows()[0].visible);
+    }
+    #[test] fn titlebar_maximize_button_toggles_and_restores_geometry() {
+        let mut d=Desktop::new(1280,800);
+        d.toggle_layout();
+        d.open(App::Terminal);
+        let original=d.windows()[0].bounds;
+        let r=original;
+        assert_eq!(d.pointer_move(r.x+r.width-60,r.y+16),DesktopAction::Redraw);
+        assert_eq!(d.hovered(),Some(HoverTarget::WindowMaximize(App::Terminal)));
+        assert_eq!(d.pointer_down(r.x+r.width-60,r.y+16),DesktopAction::Redraw);
+        assert!(d.windows()[0].maximized);
+        assert_eq!(d.pointer_down(r.x+r.width-60,r.y+16),DesktopAction::Redraw);
+        assert!(!d.windows()[0].maximized);
+        assert_eq!(d.windows()[0].bounds,original);
+    }
+    #[test] fn titlebar_close_button_closes_only_the_clicked_window() {
+        let mut d=Desktop::new(1280,800);
+        d.open(App::Terminal);
+        d.open(App::Files);
+        let r=d.windows()[1].bounds;
+        assert_eq!(d.pointer_move(r.x+r.width-28,r.y+16),DesktopAction::Redraw);
+        assert_eq!(d.hovered(),Some(HoverTarget::WindowClose(App::Files)));
+        assert_eq!(d.pointer_down(r.x+r.width-28,r.y+16),DesktopAction::Redraw);
+        assert_eq!(d.windows().len(),1);
+        assert_eq!(d.windows()[0].app,App::Terminal);
+    }
     #[test] fn opens_and_focuses_windows() {
         let mut d=Desktop::new(1280,800);
         assert_eq!(d.open(App::Terminal),DesktopAction::Launch(App::Terminal));
