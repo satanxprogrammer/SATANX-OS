@@ -400,7 +400,15 @@ impl Desktop {
     }
     pub fn switch_workspace(&mut self,workspace:u8)->DesktopAction {
         if workspace>=WORKSPACES || workspace==self.workspace{return DesktopAction::None;}
-        self.workspace=workspace; self.dragging=None; self.resizing=None; self.focused=None;
+        self.workspace=workspace;
+        self.dragging=None;
+        self.resizing=None;
+        self.hovered=None;
+        self.launcher_open=false;
+        self.launcher_query_len=0;
+        self.context_menu=None;
+        self.quick_settings=false;
+        self.focused=None;
         for i in 0..self.count { self.windows[i].focused=false; }
         if let Some(i)=(0..self.count).rev().find(|i|self.windows[*i].visible&&self.windows[*i].workspace==workspace) {
             self.focused=Some(i); self.windows[i].focused=true;
@@ -804,6 +812,52 @@ mod tests {
         assert_eq!(d.windows()[0].workspace,0);
         d.open(App::Browser);d.switch_workspace(0);
         assert_eq!(d.windows()[0].app,App::Terminal);
+    }
+    #[test] fn workspace_switch_clears_stale_hover_and_popovers() {
+        let mut d=Desktop::new(1280,800);
+        d.open(App::Terminal);
+        d.open_context_menu(300,240);
+        d.hovered=Some(HoverTarget::ContextMenuItem(0));
+        assert_eq!(d.switch_workspace(1),DesktopAction::WorkspaceChanged(1));
+        assert_eq!(d.hovered(),None);
+        assert_eq!(d.context_menu(),None);
+        assert!(!d.quick_settings_open());
+        assert!(!d.launcher_open());
+        assert_eq!(d.launcher_query(),"");
+    }
+    #[test] fn workspace_switch_restores_topmost_visible_window_focus() {
+        let mut d=Desktop::new(1280,800);
+        d.open(App::Terminal);
+        d.switch_workspace(1);
+        d.open(App::Files);
+        d.open(App::Browser);
+        d.switch_workspace(0);
+        assert_eq!(d.focused_index(),Some(0));
+        assert_eq!(d.windows()[0].app,App::Terminal);
+        d.switch_workspace(1);
+        assert_eq!(d.windows()[2].app,App::Browser);
+        assert!(d.windows()[2].focused);
+        assert_eq!(d.focused_index(),Some(2));
+    }
+    #[test] fn workspace_switch_does_not_focus_minimized_windows() {
+        let mut d=Desktop::new(1280,800);
+        d.open(App::Terminal);
+        d.switch_workspace(1);
+        d.open(App::Files);
+        d.minimize_focused();
+        d.switch_workspace(0);
+        d.switch_workspace(1);
+        assert_eq!(d.focused_index(),None);
+        assert!(!d.windows()[1].focused);
+    }
+    #[test] fn clicking_workspace_chip_switches_workspace() {
+        let mut d=Desktop::new(1280,800);
+        d.open(App::Terminal);
+        assert_eq!(d.pointer_move(1280-220+48+10,15),DesktopAction::Redraw);
+        assert_eq!(d.hovered(),Some(HoverTarget::Workspace(1)));
+        assert_eq!(d.pointer_down(1280-220+48+10,15),DesktopAction::WorkspaceChanged(1));
+        assert_eq!(d.workspace(),1);
+        assert_eq!(d.focused_index(),None);
     }
     #[test] fn titlebar_drag_moves_window() {
         let mut d=Desktop::new(1280,800);d.open(App::Terminal);
