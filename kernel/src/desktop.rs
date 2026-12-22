@@ -146,7 +146,12 @@ impl Desktop {
     pub const fn quick_settings_open(&self)->bool { self.quick_settings }
     pub fn toggle_quick_settings(&mut self)->DesktopAction {
         self.quick_settings=!self.quick_settings;
-        if self.quick_settings {self.context_menu=None;self.launcher_open=false;}
+        if self.quick_settings {
+            self.context_menu=None;
+            self.launcher_open=false;
+            self.launcher_query_len=0;
+        }
+        self.hovered=None;
         DesktopAction::Redraw
     }
     pub fn open_context_menu(&mut self,x:u64,y:u64)->DesktopAction {
@@ -156,6 +161,7 @@ impl Desktop {
         self.launcher_open=false;
         self.launcher_query_len=0;
         self.quick_settings=false;
+        self.hovered=None;
         self.context_menu=Some((x.min(sw.saturating_sub(216)),y.min(sh.saturating_sub(260))));
         DesktopAction::Redraw
     }
@@ -418,15 +424,25 @@ impl Desktop {
     pub fn pointer_down(&mut self,x:u64,y:u64)->DesktopAction {
         let (sw,sh)=self.screen;
         if self.quick_settings {
-            if y<38&&x<170 {self.quick_settings=false;return DesktopAction::Redraw;}
-            self.quick_settings=false;
+            if y<38&&x<170 {
+                self.quick_settings=false;
+                self.hovered=None;
+                return DesktopAction::Redraw;
+            }
             if x>=18&&x<310&&y>=52&&y<52+5*42 {
+                self.quick_settings=false;
+                self.hovered=None;
                 return match ((y-52)/42) as u8 {
                     0=>self.cycle_theme(),1=>self.toggle_layout(),2=>self.open(App::Settings),
                     3=>self.open(App::Monitor),4=>{self.launcher_open=true;self.launcher_query_len=0;DesktopAction::Redraw},
                     _=>DesktopAction::Redraw,
                 };
             }
+            // An outside click only dismisses the popover. It must not
+            // activate a window or dock item underneath the overlay.
+            self.quick_settings=false;
+            self.hovered=None;
+            return DesktopAction::Redraw;
         }
         if y<38&&x<170 {
             self.quick_settings=!self.quick_settings;
@@ -435,6 +451,7 @@ impl Desktop {
         }
         if let Some((mx,my))=self.context_menu {
             self.context_menu=None;
+            self.hovered=None;
             if x>=mx+8&&x<mx+200&&y>=my+38&&y<my+242 {
                 let row=((y-(my+38))/34) as u8;
                 return match row {
@@ -442,6 +459,8 @@ impl Desktop {
                     3=>self.open(App::Settings),4=>self.open(App::Monitor),5=>self.toggle_layout(),_=>DesktopAction::Redraw,
                 };
             }
+            // Consume outside clicks so they cannot leak through the menu.
+            return DesktopAction::Redraw;
         }
         if self.launcher_open {
             let search_top=sh.saturating_sub(360)+48;
@@ -575,6 +594,33 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test] fn outside_click_dismisses_quick_settings_without_clicking_through() {
+        let mut d=Desktop::new(1280,800);
+        d.open(App::Terminal);
+        d.toggle_quick_settings();
+        assert_eq!(d.pointer_down(640,400),DesktopAction::Redraw);
+        assert!(!d.quick_settings_open());
+        assert_eq!(d.focused_index(),Some(0));
+        assert!(d.windows()[0].visible);
+    }
+    #[test] fn outside_click_dismisses_context_menu_without_clicking_through() {
+        let mut d=Desktop::new(1280,800);
+        d.open(App::Terminal);
+        d.open_context_menu(300,240);
+        assert_eq!(d.pointer_down(640,400),DesktopAction::Redraw);
+        assert_eq!(d.context_menu(),None);
+        assert_eq!(d.focused_index(),Some(0));
+        assert!(d.windows()[0].visible);
+    }
+    #[test] fn opening_quick_settings_clears_launcher_search() {
+        let mut d=Desktop::new(1280,800);
+        d.key(b'l');
+        d.launcher_key(b'f');
+        d.toggle_quick_settings();
+        assert!(!d.launcher_open());
+        assert_eq!(d.launcher_query(),"");
+    }
     #[test] fn quick_settings_trigger_closes_an_open_panel() {
         let mut d=Desktop::new(1280,800);
         d.toggle_quick_settings();
