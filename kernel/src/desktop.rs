@@ -524,7 +524,7 @@ mod tests {
     }
     #[test] fn launcher_mouse_selection_opens_filtered_row() {
         let mut d=Desktop::new(1280,800);d.key(b'l');
-        d.launcher_key(b's');
+        d.launcher_key(b's');d.launcher_key(b'e');d.launcher_key(b't');
         let action=d.pointer_down(60,800-360+92+8);
         assert_eq!(action,DesktopAction::Launch(App::Settings));
         assert_eq!(d.windows()[0].app,App::Settings);
