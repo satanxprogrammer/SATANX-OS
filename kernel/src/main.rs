@@ -932,12 +932,13 @@ fn desktop_render_all(state:&desktop::Desktop) {
             desktop::App::Settings=>{
                 for row in 0..4u64 {
                     let yy=r.y+100+row*54;
-                    display_fill_rect(a,p,w,h,r.x+24,yy,r.width-48,42,palette.surface_alt);
-                    display_draw_text(a,p,w,h,r.x+40,yy+15,match row{
-                        0=>match state.theme(){desktop::ThemeId::Midnight=>"THEME: MIDNIGHT",desktop::ThemeId::Nord=>"THEME: NORD",desktop::ThemeId::Light=>"THEME: LIGHT"},
-                        1=>"THEME: NORD",2=>"THEME: LIGHT",
+                    let active=match row{0=>state.theme()==desktop::ThemeId::Midnight,1=>state.theme()==desktop::ThemeId::Nord,2=>state.theme()==desktop::ThemeId::Light,_=>false};
+                    display_fill_round_rect(a,p,w,h,r.x+24,yy,r.width-48,42,8,if active{palette.accent_surface}else{palette.surface_alt});
+                    let label=match row{
+                        0=>"THEME: MIDNIGHT",1=>"THEME: NORD",2=>"THEME: LIGHT",
                         _=>if state.layout()==desktop::LayoutMode::Tiling{"LAYOUT: TILING"}else{"LAYOUT: FLOATING"}
-                    },palette.text);
+                    };
+                    display_draw_text(a,p,w,h,r.x+40,yy+15,label,if active{palette.accent}else{palette.text});
                 }
             }
             desktop::App::Monitor=>{
@@ -1393,6 +1394,10 @@ fn terminal_loop() -> ! {
                         }
                         0x22 => {
                             let _=desktop_state.toggle_layout();
+                            cursor_hide();desktop_render_all(&desktop_state);cursor_draw();
+                        }
+                        0x2f => {
+                            let _=desktop_state.cycle_theme();
                             cursor_hide();desktop_render_all(&desktop_state);cursor_draw();
                         }
                         _=>{}
