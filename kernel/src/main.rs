@@ -933,7 +933,8 @@ fn desktop_render_theme(palette:desktop::Palette) {
             let g=12+vertical/5+horizontal/4+lift/2;
             let b=23+vertical/3+horizontal/2+lift;
             let color=((r.min(255) as u32)<<16)|((g.min(255) as u32)<<8)|b.min(255) as u32;
-            display_fill_rect(address,pitch,width,height,x,y,1,1,color);
+            let offset=y*pitch+x*4;
+            unsafe{write_volatile(address.add(offset as usize).cast::<u32>(),color);}
         }
     }
     display_blend_round_rect(address,pitch,width,height,width*55/100,height/10,width*55/100,height*58/100,220,0x00133d59,34);
