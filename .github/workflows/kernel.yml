@@ -136,7 +136,7 @@ jobs:
           grep -F "Kernel heap: used=0 bytes capacity=262144 bytes" qemu-serial.log
           grep -F "Physical frame allocator: ready" qemu-serial.log
           grep -F "mapped and zeroed through HHDM" qemu-serial.log
-          grep -F "Exception: breakpoint (vector 3) handled" qemu-serial.log\n          grep -F "Exception: breakpoint (vector 3) handled" qemu-serial.log
+          grep -F "Exception: breakpoint (vector 3) handled" qemu-serial.log
           grep -F "hello-world" qemu-serial.log
           grep -F "note" qemu-serial.log
           grep -F "/tmp" qemu-serial.log
@@ -204,7 +204,7 @@ jobs:
           grep -F "HHDM virtual offset: 0x" qemu-uefi-serial.log
           grep -F "Kernel heap: used=0 bytes capacity=262144 bytes" qemu-uefi-serial.log
           grep -F "mapped and zeroed through HHDM" qemu-uefi-serial.log
-          grep -F "Exception: breakpoint (vector 3) handled" qemu-uefi-serial.log\n          grep -F "Exception: breakpoint (vector 3) handled" qemu-uefi-serial.log
+          grep -F "Exception: breakpoint (vector 3) handled" qemu-uefi-serial.log
 
       - uses: actions/upload-artifact@v4
         if: always()
