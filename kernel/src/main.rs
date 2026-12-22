@@ -686,6 +686,24 @@ fn initialize_backbuffer() {
     serial_write("Graphics: double-buffered framebuffer surface enabled\\n");
 }
 
+fn present_framebuffer_rect(x:u64,y:u64,width:u64,height:u64) {
+    let framebuffer=unsafe{read_volatile(core::ptr::addr_of!(FRAMEBUFFER_ADDRESS))};
+    let buffer=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_ADDRESS))};
+    let pitch=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_PITCH))};
+    let screen_w=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_WIDTH))};
+    let screen_h=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_HEIGHT))};
+    if framebuffer.is_null()||buffer.is_null()||framebuffer==buffer{return;}
+    let x1=x.saturating_add(width).min(screen_w);
+    let y1=y.saturating_add(height).min(screen_h);
+    for py in y.min(screen_h)..y1 {
+        for px in x.min(screen_w)..x1 {
+            let offset=py*pitch+px*4;
+            let pixel=unsafe{read_volatile(buffer.add(offset as usize).cast::<u32>())};
+            unsafe{write_volatile(framebuffer.add(offset as usize).cast::<u32>(),pixel);}
+        }
+    }
+}
+
 fn present_framebuffer() {
     let framebuffer=unsafe{read_volatile(core::ptr::addr_of!(FRAMEBUFFER_ADDRESS))};
     let buffer=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_ADDRESS))};
@@ -788,6 +806,7 @@ fn cursor_hide() {
         unsafe{write_volatile(address.add(off as usize).cast::<u32>(),saved);}
     }}
     unsafe{write_volatile(core::ptr::addr_of_mut!(CURSOR_VISIBLE),false);}
+    present_framebuffer_rect(x,y,12,18);
 }
 fn cursor_draw() {
     let address=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_ADDRESS))};
@@ -810,7 +829,7 @@ fn cursor_draw() {
         }
     }}
     unsafe{write_volatile(core::ptr::addr_of_mut!(CURSOR_VISIBLE),true);}
-    present_framebuffer();
+    present_framebuffer_rect(x,y,12,18);
 }
 fn cursor_move(dx:i16,dy:i16) {
     cursor_hide();
@@ -921,6 +940,7 @@ fn desktop_render_all(state:&desktop::Desktop) {
         }
     }
 }
+    present_framebuffer();
 
 fn desktop_mouse_click(x:u64,y:u64,w:u64,h:u64,panel:&mut u8) {
     if *panel!=0 {
@@ -1383,6 +1403,7 @@ pub extern "C" fn _start() -> ! {
     // Draw the graphical workspace, then detach serial output from the
     // framebuffer. The COM1 shell must never clear or overwrite the desktop.
     desktop_render();
+    present_framebuffer();
     unsafe { write_volatile(core::ptr::addr_of_mut!(DISPLAY_CONSOLE_ACTIVE), false); }
     let mouse_ready = mouse::initialize();
     if mouse_ready { serial_write("PS/2 mouse: polling enabled\n"); }
