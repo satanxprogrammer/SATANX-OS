@@ -84,6 +84,11 @@ impl Window {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DesktopAction { None, Redraw, Launch(App), WorkspaceChanged(u8) }
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub enum HoverTarget {
+    LauncherButton,Dock(App),Workspace(u8),LauncherItem(App),
+    Window(App),WindowMinimize(App),WindowMaximize(App),WindowClose(App),
+}
 
 pub struct Desktop {
     windows:[Window;MAX_WINDOWS],
@@ -99,13 +104,14 @@ pub struct Desktop {
     screen:(u64,u64),
     cascade:u64,
     launcher_open:bool,
+    hovered:Option<HoverTarget>,
 }
 impl Desktop {
     pub const fn new(width:u64,height:u64)->Self {
         Self {
             windows:[Window::EMPTY;MAX_WINDOWS],count:0,focused:None,
             workspace:0,layout:LayoutMode::Tiling,theme:ThemeId::Midnight,dragging:None,drag_offset:(0,0),screen:(width,height),
-            cascade:0,launcher_open:false,resizing:None,resize_start:(0,0,0,0),
+            cascade:0,launcher_open:false,resizing:None,resize_start:(0,0,0,0),hovered:None,
         }
     }
     pub fn windows(&self)->&[Window] { &self.windows[..self.count] }
@@ -118,6 +124,7 @@ impl Desktop {
         DesktopAction::Redraw
     }
     pub const fn launcher_open(&self)->bool { self.launcher_open }
+    pub const fn hovered(&self)->Option<HoverTarget> { self.hovered }
     pub const fn focused_index(&self)->Option<usize> { self.focused }
 
     fn reflow(&mut self) {
@@ -176,6 +183,39 @@ impl Desktop {
             self.layout=LayoutMode::Tiling;self.reflow();
         }
         DesktopAction::Redraw
+    }
+    fn hit_test(&self,x:u64,y:u64)->Option<HoverTarget> {
+        let (sw,sh)=self.screen;
+        if self.launcher_open {
+            let top=sh.saturating_sub(330)+48;
+            if x>=30&&x<306&&y>=top&&y<top+250 {
+                let row=((y-top)/50).min(4);
+                return Some(HoverTarget::LauncherItem(match row{0=>App::Terminal,1=>App::Files,2=>App::Browser,3=>App::Settings,_=>App::Monitor}));
+            }
+            return None;
+        }
+        if y>=sh.saturating_sub(62) {
+            if x<100{return Some(HoverTarget::LauncherButton);}
+            let left=sw/2-155+18;
+            if x>=left&&x<left+5*58 {
+                let slot=((x-left)/58).min(4);
+                return Some(HoverTarget::Dock(match slot{0=>App::Terminal,1=>App::Files,2=>App::Browser,3=>App::Settings,_=>App::Monitor}));
+            }
+        }
+        if y<38&&x>=sw.saturating_sub(220) {
+            return Some(HoverTarget::Workspace(((x-(sw-220))/48).min(3) as u8));
+        }
+        for i in (0..self.count).rev() {
+            let win=self.windows[i];
+            if !win.visible||win.workspace!=self.workspace||!win.bounds.contains(x,y){continue;}
+            if y<win.bounds.y+TITLE_HEIGHT {
+                if x>=win.bounds.x+win.bounds.width.saturating_sub(34){return Some(HoverTarget::WindowClose(win.app));}
+                if x>=win.bounds.x+win.bounds.width.saturating_sub(70){return Some(HoverTarget::WindowMaximize(win.app));}
+                if x>=win.bounds.x+win.bounds.width.saturating_sub(104){return Some(HoverTarget::WindowMinimize(win.app));}
+            }
+            return Some(HoverTarget::Window(win.app));
+        }
+        None
     }
     fn focus(&mut self,index:usize) {
         if let Some(old)=self.focused { self.windows[old].focused=false; }
@@ -356,11 +396,14 @@ impl Desktop {
             w.bounds.height=(start_h as i64+dy).clamp(220,max_h as i64) as u64;
             return DesktopAction::Redraw;
         }
-        let Some(i)=self.dragging else{return DesktopAction::None};
-        let (sw,sh)=self.screen; let w=&mut self.windows[i];
-        let nx=x.saturating_sub(self.drag_offset.0).min(sw.saturating_sub(w.bounds.width));
-        let ny=y.saturating_sub(self.drag_offset.1).clamp(38,sh.saturating_sub(w.bounds.height).saturating_sub(48));
-        w.bounds.x=nx;w.bounds.y=ny;DesktopAction::Redraw
+        if let Some(i)=self.dragging {
+            let (sw,sh)=self.screen; let w=&mut self.windows[i];
+            let nx=x.saturating_sub(self.drag_offset.0).min(sw.saturating_sub(w.bounds.width));
+            let ny=y.saturating_sub(self.drag_offset.1).clamp(38,sh.saturating_sub(w.bounds.height).saturating_sub(48));
+            w.bounds.x=nx;w.bounds.y=ny;return DesktopAction::Redraw;
+        }
+        let target=self.hit_test(x,y);
+        if target!=self.hovered {self.hovered=target;DesktopAction::Redraw}else{DesktopAction::None}
     }
     pub fn pointer_up(&mut self)->DesktopAction {
         let dragged=self.dragging.take().is_some();
@@ -423,6 +466,13 @@ mod tests {
         let r=d.windows()[0].bounds;
         d.pointer_down(r.x+100,r.y+12);d.pointer_move(600,300);d.pointer_up();
         assert_ne!(d.windows()[0].bounds.x,r.x);
+    }
+    #[test] fn hover_target_tracks_dock_and_workspace() {
+        let mut d=Desktop::new(1280,800);
+        assert_eq!(d.pointer_move(1280/2-155+18+15,800-54+13),DesktopAction::Redraw);
+        assert_eq!(d.hovered(),Some(HoverTarget::Dock(App::Terminal)));
+        assert_eq!(d.pointer_move(1280-220+48+10,15),DesktopAction::Redraw);
+        assert_eq!(d.hovered(),Some(HoverTarget::Workspace(1)));
     }
     #[test] fn focus_cycle_moves_between_visible_windows() {
         let mut d=Desktop::new(1280,800);
