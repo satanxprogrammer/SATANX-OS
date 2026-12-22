@@ -783,7 +783,10 @@ fn desktop_panel_render(panel:u8) {
 fn desktop_mouse_click(x:u64,y:u64,w:u64,h:u64,panel:&mut u8) {
     if *panel!=0 {
         let left=w/2-230; let top=h/2-150;
-        if x>=left+410 && x<=left+452 && y>=top && y<=top+42 {*panel=0;}
+        if x>=left+410 && x<=left+452 && y>=top && y<=top+42 {
+            *panel=0;
+            desktop_render();
+        }
         return;
     }
     if x<=80 && y>=h.saturating_sub(88) {*panel=1;}
@@ -792,7 +795,7 @@ fn desktop_mouse_click(x:u64,y:u64,w:u64,h:u64,panel:&mut u8) {
     } else if x<=82 && y>=76 && y<=370 {
         *panel=(((y-76)/60).min(4)+2) as u8;
     }
-    if *panel!=0 { cursor_hide(); desktop_panel_render(*panel); cursor_draw(); }
+    if *panel!=0 { desktop_panel_render(*panel); }
 }
 
 fn desktop_loop() -> ! {
