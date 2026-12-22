@@ -41,7 +41,7 @@ impl Rect {
             && other.y <= self.y.saturating_add(self.height)
     }
 
-    const fn union(self, other: Self) -> Self {
+    fn union(self, other: Self) -> Self {
         let x = if self.x < other.x { self.x } else { other.x };
         let y = if self.y < other.y { self.y } else { other.y };
         let right = self.x.saturating_add(self.width)
