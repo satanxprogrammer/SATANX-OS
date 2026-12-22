@@ -22,7 +22,7 @@ struct Region {
 }
 
 impl Region {
-    const EMPTY: Self = Self { next: 0, end: 0 };
+    const EMPTY: Self = Self { start: 0, next: 0, end: 0 };
 }
 
 pub struct FrameAllocator {
