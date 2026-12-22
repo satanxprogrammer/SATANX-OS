@@ -1,8 +1,7 @@
 //! Early physical frame allocator.
 //!
-//! This allocator only returns physical frame addresses. It does not dereference
-//! them; a higher-half/direct-map implementation must be added before using a
-//! returned frame as a virtual pointer.
+//! The allocator returns physical frame addresses. The HHDM helper below allows
+//! callers to access frames after confirming the bootloader supplied a mapping.
 
 pub const FRAME_SIZE: u64 = 4096;
 pub const MAX_REGIONS: usize = 256;
@@ -27,6 +26,25 @@ pub struct FrameAllocator {
     regions: [Region; MAX_REGIONS],
     region_count: usize,
     cursor: usize,
+}
+
+    /// Clear one frame through the Limine higher-half direct map.
+///
+/// # Safety
+/// The caller must ensure the supplied HHDM offset maps this physical frame.
+pub unsafe fn zero_frame(hhdm_offset: u64, physical_address: u64) -> Result<(), &'static str> {
+    if physical_address & (FRAME_SIZE - 1) != 0 {
+        return Err("unaligned physical frame");
+    }
+    let virtual_address = direct_map_address(hhdm_offset, physical_address)
+        .ok_or("direct-map address overflow")?;
+    if virtual_address == 0 {
+        return Err("null direct-map address");
+    }
+    unsafe {
+        core::ptr::write_bytes(virtual_address as *mut u8, 0, FRAME_SIZE as usize);
+    }
+    Ok(())
 }
 
 impl FrameAllocator {
@@ -63,25 +81,6 @@ impl FrameAllocator {
         self.region_count += 1;
         Ok(())
     }
-
-    /// Clear one frame through the Limine higher-half direct map.
-///
-/// # Safety
-/// The caller must ensure the supplied HHDM offset maps this physical frame.
-pub unsafe fn zero_frame(hhdm_offset: u64, physical_address: u64) -> Result<(), &'static str> {
-    if physical_address & (FRAME_SIZE - 1) != 0 {
-        return Err("unaligned physical frame");
-    }
-    let virtual_address = direct_map_address(hhdm_offset, physical_address)
-        .ok_or("direct-map address overflow")?;
-    if virtual_address == 0 {
-        return Err("null direct-map address");
-    }
-    unsafe {
-        core::ptr::write_bytes(virtual_address as *mut u8, 0, FRAME_SIZE as usize);
-    }
-    Ok(())
-}
 
 /// Allocate one frame and return its physical address.
     pub fn allocate_frame(&mut self) -> Option<u64> {
