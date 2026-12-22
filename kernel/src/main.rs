@@ -751,7 +751,7 @@ fn desktop_render_theme(palette:desktop::Palette) {
     display_fill_rect(address,pitch,width,height,0,37,width,1,palette.border);
     display_draw_text(address,pitch,width,height,18,13,"SATANX",palette.accent);
     display_draw_text(address,pitch,width,height,116,13,"WORKSPACE",palette.muted);
-    display_draw_text(address,pitch,width,height,width.saturating_sub(350),13,"VGPU: SOFTWARE",palette.muted);
+    display_draw_text(address,pitch,width,height,width.saturating_sub(440),13,"VGPU: SW",palette.muted);
     for i in 0..4u64 {
         let x=width.saturating_sub(220)+i*48;
         display_fill_rect(address,pitch,width,height,x,7,34,24,if i==0{palette.accent_surface}else{palette.surface});
@@ -882,7 +882,7 @@ fn desktop_render_all(state:&desktop::Desktop) {
     let w=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_WIDTH))};
     let h=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_HEIGHT))};
     let p=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_PITCH))};
-    display_draw_text(a,p,w,h,w.saturating_sub(285),13,
+    display_draw_text(a,p,w,h,w.saturating_sub(320),13,
         if state.layout()==desktop::LayoutMode::Tiling{"TILING"}else{"FLOAT"},palette.accent);
     for i in 0..4u64 {
         let x=w.saturating_sub(220)+i*48;
