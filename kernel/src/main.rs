@@ -13,6 +13,7 @@ mod timer;
 mod sync;
 mod paging;
 mod scheduler;
+mod vgpu;
 
 const COM1: u16 = 0x3F8;
 const LIMINE_COMMON_MAGIC_0: u64 = 0xc7b1_dd30_df4c_8b88;
