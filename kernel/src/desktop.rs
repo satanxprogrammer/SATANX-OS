@@ -8,6 +8,24 @@ pub const BORDER: u64 = 1;
 
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub enum LayoutMode { Tiling, Floating }
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub enum ThemeId { Midnight, Nord, Light }
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub struct Palette {
+    pub background:u32,pub background_alt:u32,pub topbar:u32,pub surface:u32,
+    pub surface_alt:u32,pub titlebar:u32,pub dock:u32,pub border:u32,
+    pub accent:u32,pub accent_surface:u32,pub text:u32,pub muted:u32,pub shadow:u32,
+}
+impl ThemeId {
+    pub const fn palette(self)->Palette {
+        match self {
+            Self::Midnight=>Palette{background:0x000b_1220,background_alt:0x000e_1b2b,topbar:0x0010_1928,surface:0x0018_2639,surface_alt:0x0020_3045,titlebar:0x0022_344b,dock:0x0020_3045,border:0x0030_526b,accent:0x0039_d5ff,accent_surface:0x0039_526e,text:0x00e6_edf3,muted:0x00a9_bbd0,shadow:0x0003_0710},
+            Self::Nord=>Palette{background:0x00232a36,background_alt:0x002b3442,topbar:0x00272f3d,surface:0x00313c4d,surface_alt:0x003b485c,titlebar:0x003b5066,dock:0x00313c4d,border:0x004b647c,accent:0x0088c0d0,accent_surface:0x003e6477,text:0x00eceff4,muted:0x00c0c8d5,shadow:0x00141a22},
+            Self::Light=>Palette{background:0x00e8edf4,background_alt:0x00dce4ee,topbar:0x00f7f9fc,surface:0x00ffffff,surface_alt:0x00e8edf4,titlebar:0x00d7e2ef,dock:0x00f7f9fc,border:0x00b5c4d5,accent:0x00006f9f,accent_surface:0x00c6e4f1,text:0x001d2938,muted:0x005b6c7e,shadow:0x004b5b6c},
+        }
+    }
+}
+
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
@@ -73,6 +91,7 @@ pub struct Desktop {
     focused:Option<usize>,
     workspace:u8,
     layout:LayoutMode,
+    theme:ThemeId,
     dragging:Option<usize>,
     resizing:Option<usize>,
     drag_offset:(u64,u64),
@@ -85,13 +104,19 @@ impl Desktop {
     pub const fn new(width:u64,height:u64)->Self {
         Self {
             windows:[Window::EMPTY;MAX_WINDOWS],count:0,focused:None,
-            workspace:0,layout:LayoutMode::Tiling,dragging:None,drag_offset:(0,0),screen:(width,height),
+            workspace:0,layout:LayoutMode::Tiling,theme:ThemeId::Midnight,dragging:None,drag_offset:(0,0),screen:(width,height),
             cascade:0,launcher_open:false,resizing:None,resize_start:(0,0,0,0),
         }
     }
     pub fn windows(&self)->&[Window] { &self.windows[..self.count] }
     pub const fn workspace(&self)->u8 { self.workspace }
     pub const fn layout(&self)->LayoutMode { self.layout }
+    pub const fn theme(&self)->ThemeId { self.theme }
+    pub const fn palette(&self)->Palette { self.theme.palette() }
+    pub fn cycle_theme(&mut self)->DesktopAction {
+        self.theme=match self.theme{ThemeId::Midnight=>ThemeId::Nord,ThemeId::Nord=>ThemeId::Light,ThemeId::Light=>ThemeId::Midnight};
+        DesktopAction::Redraw
+    }
     pub const fn launcher_open(&self)->bool { self.launcher_open }
     pub const fn focused_index(&self)->Option<usize> { self.focused }
 
@@ -251,6 +276,11 @@ impl Desktop {
             self.focus(i);
             let i=self.focused.unwrap();
             let win=self.windows[i];
+            if win.app==App::Settings && y>=win.bounds.y+100 && y<win.bounds.y+100+4*54 {
+                let row=((y-(win.bounds.y+100))/54) as u8;
+                match row {0=>self.theme=ThemeId::Midnight,1=>self.theme=ThemeId::Nord,2=>self.theme=ThemeId::Light,_=>{return self.toggle_layout();}}
+                return DesktopAction::Redraw;
+            }
             if !win.maximized
                 && x>=win.bounds.x+win.bounds.width.saturating_sub(18)
                 && y>=win.bounds.y+win.bounds.height.saturating_sub(18) {
@@ -323,7 +353,7 @@ impl Desktop {
             b'b'=>self.open(App::Browser),b's'=>self.open(App::Settings),
             b'm'=>self.open(App::Monitor),b'x'=>self.close_focused(),
             b'z'=>self.toggle_maximize(),b'h'=>{self.launcher_open=false;DesktopAction::Redraw},
-            b'g'=>self.toggle_layout(),
+            b'g'=>self.toggle_layout(),b'v'=>self.cycle_theme(),
             _=>DesktopAction::None,
         }
     }
@@ -362,6 +392,13 @@ mod tests {
         let r=d.windows()[0].bounds;
         d.pointer_down(r.x+100,r.y+12);d.pointer_move(600,300);d.pointer_up();
         assert_ne!(d.windows()[0].bounds.x,r.x);
+    }
+    #[test] fn theme_cycle_visits_all_palettes() {
+        let mut d=Desktop::new(1280,800);
+        assert_eq!(d.theme(),ThemeId::Midnight);
+        d.cycle_theme();assert_eq!(d.theme(),ThemeId::Nord);
+        d.cycle_theme();assert_eq!(d.theme(),ThemeId::Light);
+        d.cycle_theme();assert_eq!(d.theme(),ThemeId::Midnight);
     }
     #[test] fn tiling_layout_reflows_windows() {
         let mut d=Desktop::new(1280,800);
