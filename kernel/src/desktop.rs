@@ -389,6 +389,7 @@ impl Desktop {
     pub fn pointer_down(&mut self,x:u64,y:u64)->DesktopAction {
         let (sw,sh)=self.screen;
         if self.quick_settings {
+            if y<38&&x<170 {self.quick_settings=false;return DesktopAction::Redraw;}
             self.quick_settings=false;
             if x>=18&&x<310&&y>=52&&y<52+5*42 {
                 return match ((y-52)/42) as u8 {
@@ -541,6 +542,12 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn quick_settings_trigger_closes_an_open_panel() {
+        let mut d=Desktop::new(1280,800);
+        d.toggle_quick_settings();
+        assert_eq!(d.pointer_down(80,20),DesktopAction::Redraw);
+        assert!(!d.quick_settings_open());
+    }
     #[test] fn quick_settings_button_opens_and_theme_action_cycles() {
         let mut d=Desktop::new(1280,800);
         assert_eq!(d.pointer_down(80,20),DesktopAction::Redraw);
