@@ -72,7 +72,7 @@ fn normalize_join<'a>(base:&str,input:&str,out:&'a mut [u8;PATH_CAP])->Result<&'
     normalize_parts(core::str::from_utf8(&joined[..n]).map_err(|_|"invalid path")?,out)
 }
 fn normalize_parts<'a>(source:&str,out:&'a mut [u8;PATH_CAP])->Result<&'a str,&'static str>{
-    let mut parts:[&str;32]=["";32];let mut count=0;
+    let mut parts:[&str;32]=["";32];let mut count:usize=0;
     for p in source.split('/') { match p { ""|"."=>{}, ".."=>count=count.saturating_sub(1), v=>{if count==32{return Err("too many path components")}parts[count]=v;count+=1;} } }
     let mut n=0;out[n]=b'/';n+=1;
     for (i,p) in parts[..count].iter().enumerate(){if i>0{if n>=PATH_CAP{return Err("path too long")}out[n]=b'/';n+=1;}if n+p.len()>=PATH_CAP{return Err("path too long")}out[n..n+p.len()].copy_from_slice(p.as_bytes());n+=p.len();}
