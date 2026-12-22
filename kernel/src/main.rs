@@ -704,7 +704,7 @@ fn run_scheduler_self_test(){
    serial_write("Scheduler: quanta=");serial_write_u64(ran as u64);
    serial_write(" dispatches=");serial_write_u64(stats.dispatches);
    serial_write(" completed=");serial_write_u64(stats.completed);
-   serial_write(" ready=");serial_write_u64(stats.ready);serial_write("\n");
+   serial_write(" ready=");serial_write_u64(stats.ready as u64);serial_write("\n");
   }
   Err(error)=>{serial_write("Scheduler: spawn failed: ");serial_write(error);serial_write("\n");}
  }
