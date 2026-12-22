@@ -70,7 +70,7 @@ A desktop mockup, placeholder application panel, or static framebuffer scene doe
 - [ ] Add automated rendering/model tests and repeatable QEMU/noVNC interaction tests.
 - [ ] Manually verify mouse, keyboard, display scaling, and recovery in VMware and VirtualBox.
 
-Current prototype components (framebuffer scene, polling PS/2 input, and initial window-state model) are foundations only. They do not count as completed desktop features until the above behavior is integrated and tested.
+Current prototype components (double-buffered framebuffer, antialiased TrueType text, vector app icons, polling PS/2 input, theme palettes, and an initial retained window manager) are foundations only. They do not count as completed desktop features until the full shell, compositor, persistence, accessibility, low-memory behavior, and hardware/VM input paths are integrated and tested.
 
 ## Stage 2 — minimum kernel services
 
