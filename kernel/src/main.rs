@@ -10,13 +10,14 @@ mod memory;
 mod heap;
 mod interrupts;
 mod timer;
+mod sync;
 
 const COM1: u16 = 0x3F8;
 const LIMINE_COMMON_MAGIC_0: u64 = 0xc7b1_dd30_df4c_8b88;
 const LIMINE_COMMON_MAGIC_1: u64 = 0x0a82_e883_a194_f07b;
 const LINE_CAPACITY: usize = 128;
 
-static mut FRAME_ALLOCATOR: memory::FrameAllocator = memory::FrameAllocator::new();
+static FRAME_ALLOCATOR: sync::SpinLock<memory::FrameAllocator> = sync::SpinLock::new(memory::FrameAllocator::new());
 static mut HHDM_OFFSET: u64 = 0;
 
 #[repr(C)]
@@ -325,7 +326,7 @@ fn initialize_physical_allocator() {
         return;
     }
 
-    let allocator = core::ptr::addr_of_mut!(FRAME_ALLOCATOR);
+    let mut allocator = FRAME_ALLOCATOR.lock();
     let mut rejected = 0u64;
     for index in 0..response.entry_count {
         let entry_ptr = unsafe { read_volatile(response.entries.add(index as usize)) };
@@ -335,14 +336,14 @@ fn initialize_physical_allocator() {
         }
         let entry = unsafe { &*entry_ptr };
         if entry.kind == 0 {
-            if unsafe { (*allocator).add_region(entry.base, entry.length) }.is_err() {
+            if allocator.add_region(entry.base, entry.length).is_err() {
                 rejected += 1;
             }
         }
     }
 
-    let regions = unsafe { (*allocator).region_count() };
-    let frames = unsafe { (*allocator).available_frames() };
+    let regions = allocator.region_count();
+    let frames = allocator.available_frames();
     serial_write("Physical frame allocator: ready; regions=");
     serial_write_u64(regions as u64);
     serial_write(" free-frames=");
@@ -356,23 +357,23 @@ fn initialize_physical_allocator() {
 }
 
 fn print_frame_allocator_stats() {
-    let allocator = core::ptr::addr_of!(FRAME_ALLOCATOR);
-    let regions = unsafe { (*allocator).region_count() };
-    let frames = unsafe { (*allocator).available_frames() };
+    let allocator = FRAME_ALLOCATOR.lock();
+    let regions = allocator.region_count();
+    let frames = allocator.available_frames();
     serial_write("Physical memory: regions=");
     serial_write_u64(regions as u64);
     serial_write(" available-frames=");
     serial_write_u64(frames);
     serial_write(" reusable-frames=");
-    serial_write_u64(unsafe { (*allocator).free_list_count() } as u64);
+    serial_write_u64(allocator.free_list_count() as u64);
     serial_write(" available-MiB=");
     serial_write_u64(frames.saturating_mul(memory::FRAME_SIZE) / (1024 * 1024));
     serial_write("\n");
 }
 
 fn allocate_physical_frame_command() {
-    let allocator = core::ptr::addr_of_mut!(FRAME_ALLOCATOR);
-    match unsafe { (*allocator).allocate_frame() } {
+    let mut allocator = FRAME_ALLOCATOR.lock();
+    match allocator.allocate_frame() {
         Some(address) => {
             serial_write("Allocated physical frame at ");
             serial_write_hex(address);
@@ -395,8 +396,8 @@ fn allocate_physical_frame_command() {
 }
 
 fn test_frame_reclaim_command() {
-    let allocator = core::ptr::addr_of_mut!(FRAME_ALLOCATOR);
-    let Some(first) = (unsafe { (*allocator).allocate_frame() }) else {
+    let mut allocator = FRAME_ALLOCATOR.lock();
+    let Some(first) = allocator.allocate_frame() else {
         serial_write("Frame reclaim test: no frame available\n");
         return;
     };
@@ -406,19 +407,19 @@ fn test_frame_reclaim_command() {
             serial_write("Frame reclaim test: clear failed: ");
             serial_write(error);
             serial_write("\n");
-            let _ = unsafe { (*allocator).release_frame(first) };
+            let _ = allocator.release_frame(first);
             return;
         }
     }
-    if let Err(error) = unsafe { (*allocator).release_frame(first) } {
+    if let Err(error) = allocator.release_frame(first) {
         serial_write("Frame reclaim test: release failed: ");
         serial_write(error);
         serial_write("\n");
         return;
     }
-    match unsafe { (*allocator).allocate_frame() } {
+    match allocator.allocate_frame() {
         Some(second) if second == first => {
-            match unsafe { (*allocator).release_frame(second) } {
+            match allocator.release_frame(second) {
                 Ok(()) => serial_write("Frame reclaim test: PASS (released frame reused)\n"),
                 Err(error) => {
                     serial_write("Frame reclaim test: final release failed: ");
@@ -428,7 +429,7 @@ fn test_frame_reclaim_command() {
             }
         }
         Some(second) => {
-            let _ = unsafe { (*allocator).release_frame(second) };
+            let _ = allocator.release_frame(second);
             serial_write("Frame reclaim test: FAIL (released frame not reused)\n");
         }
         None => serial_write("Frame reclaim test: FAIL (allocator empty after release)\n"),
