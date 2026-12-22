@@ -490,14 +490,16 @@ mod software_backend_tests{
  use super::*;
  #[test]fn command_queue_renders_clear_into_software_framebuffer(){
   let mut pixels=[0u32;64];
-  let backend=SoftwareFramebufferBackend::new(&mut pixels,8,8,8).unwrap();
-  let mut device=VgpuDevice::new(backend,1024);device.initialize().unwrap();
-  let target=device.create_resource(ResourceKind::RenderTarget,256).unwrap();
-  let mut command=[0u8;32];command[0..2].copy_from_slice(&OP_CLEAR.to_le_bytes());
-  command[4..8].copy_from_slice(&32u32.to_le_bytes());command[8..16].copy_from_slice(&1u64.to_le_bytes());
-  command[16..24].copy_from_slice(&target.0.to_le_bytes());command[24..28].copy_from_slice(&0xff123456u32.to_le_bytes());
-  device.submit(&command).unwrap();assert_eq!(device.pump().unwrap(),1);
+  {
+   let backend=SoftwareFramebufferBackend::new(&mut pixels,8,8,8).unwrap();
+   let mut device=VgpuDevice::new(backend,1024);device.initialize().unwrap();
+   let target=device.create_resource(ResourceKind::RenderTarget,256).unwrap();
+   let mut command=[0u8;32];command[0..2].copy_from_slice(&OP_CLEAR.to_le_bytes());
+   command[4..8].copy_from_slice(&32u32.to_le_bytes());command[8..16].copy_from_slice(&1u64.to_le_bytes());
+   command[16..24].copy_from_slice(&target.0.to_le_bytes());command[24..28].copy_from_slice(&0xff123456u32.to_le_bytes());
+   device.submit(&command).unwrap();assert_eq!(device.pump().unwrap(),1);
+   device.destroy_resource(target).unwrap();
+  }
   assert!(pixels.iter().all(|&pixel|pixel==0xff123456));
-  device.destroy_resource(target).unwrap();
  }
 }
