@@ -752,7 +752,7 @@ fn desktop_render() {
     let rail_colors = [0x0039_d5ff,0x007e_9bb8,0x007e_9bb8,0x007e_9bb8,0x007e_9bb8];
     for i in 0..rail_y.len() {
         display_fill_rect(address,pitch,width,height,34,rail_y[i],26,26,0x0024_354b);
-        display_fill_rect(address,pitch,width,height,42,rail_y[i]+8,10,10,rail_colors[i]);
+        display_draw_text(address,pitch,width,height,42,rail_y[i]+14,match i{0=>"T",1=>"F",2=>"W",3=>"S",_=>"M"},rail_colors[i]);
     }
     display_draw_text(address,pitch,width,height,28,height.saturating_sub(70),"MENU",0x008b_a3ba);
 
@@ -778,7 +778,7 @@ fn desktop_render() {
     for i in 0..5u64 {
         let x=dock_x+18+i*58;
         display_fill_rect(address,pitch,width,height,x,height-54,30,26,0x002d_435c);
-        display_fill_rect(address,pitch,width,height,x+8,height-46,14,10,
+        display_draw_text(address,pitch,width,height,x+10,height-48,match i{0=>"T",1=>"F",2=>"W",3=>"S",_=>"M"},
             if i==0 {0x0039_d5ff} else {0x0090_a9c2});
     }
     display_fill_rect(address,pitch,width,height,0,height-14,width,14,0x0010_1928);
@@ -868,6 +868,10 @@ fn desktop_render_all(state:&desktop::Desktop) {
     let w=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_WIDTH))};
     let h=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_HEIGHT))};
     let p=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_PITCH))};
+    for i in 0..4u64 {
+        let x=w.saturating_sub(220)+i*48;
+        display_fill_rect(a,p,w,h,x,7,34,24,if i==state.workspace() as u64{0x0039_526e}else{0x001b_2a3d});
+    }
     for win in state.windows() {
         if !win.visible || win.workspace!=state.workspace(){continue;}
         let r=win.bounds;
@@ -880,6 +884,12 @@ fn desktop_render_all(state:&desktop::Desktop) {
         display_fill_rect(a,p,w,h,r.x+r.width-92,r.y+10,12,12,0x007e_9bb8);
         display_fill_rect(a,p,w,h,r.x+r.width-66,r.y+10,12,12,0x007e_9bb8);
         display_fill_rect(a,p,w,h,r.x+r.width-38,r.y+8,20,18,0x00b4_4657);
+        display_draw_text(a,p,w,h,r.x+r.width-92,r.y+12,"-",0x000b_1220);
+        display_draw_text(a,p,w,h,r.x+r.width-66,r.y+12,"+",0x000b_1220);
+        display_draw_text(a,p,w,h,r.x+r.width-32,r.y+10,"X",0x00ffffff);
+        display_fill_rect(a,p,w,h,r.x+r.width-18,r.y+r.height-18,3,3,0x008b_a3ba);
+        display_fill_rect(a,p,w,h,r.x+r.width-14,r.y+r.height-14,3,3,0x008b_a3ba);
+        display_fill_rect(a,p,w,h,r.x+r.width-10,r.y+r.height-10,3,3,0x008b_a3ba);
         display_draw_text(a,p,w,h,r.x+24,r.y+58,win.app.description(),0x00d0_dbea);
         match win.app {
             desktop::App::Terminal=>{
