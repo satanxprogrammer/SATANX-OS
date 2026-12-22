@@ -1224,6 +1224,7 @@ fn run_pci_enumeration(){
 
 fn run_heap_self_test(){
  use core::alloc::{GlobalAlloc,Layout};
+ let baseline=heap::ALLOCATOR.used();
  let a=Layout::from_size_align(128,16).unwrap();
  let b=Layout::from_size_align(256,64).unwrap();
  let first=unsafe{GlobalAlloc::alloc(&heap::ALLOCATOR,a)};
@@ -1241,7 +1242,7 @@ fn run_heap_self_test(){
   &&unsafe{core::ptr::read_volatile(first)}==0xa5
   &&unsafe{core::ptr::read_volatile(second)}==0x5a;
  unsafe{GlobalAlloc::dealloc(&heap::ALLOCATOR,first,a);GlobalAlloc::dealloc(&heap::ALLOCATOR,second,b);}
- let reclaimed=heap::ALLOCATOR.used()==0;
+ let reclaimed=heap::ALLOCATOR.used()==baseline;
  if valid&&reclaimed{serial_write("Heap test: PASS (alignment, allocation, data, free, coalesce)\n");}
  else{serial_write("Heap test: FAIL (alignment, data integrity, or reclamation)\n");}
 }
