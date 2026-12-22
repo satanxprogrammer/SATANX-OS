@@ -83,7 +83,7 @@ jobs:
       - name: Boot ISO and exercise interactive terminal
         run: |
           set +e
-          printf 'help\r\nuname\r\nrun demo\r\necho terminal-ok\r\n' | timeout 10s qemu-system-x86_64 \
+          printf 'help\r\nuname\r\nrun demo\r\necho terminal-ok\r\nmkdir /tmp\r\ntouch /tmp/note\r\nwrite /tmp/note hello-world\r\ncat /tmp/note\r\nls /tmp\r\ncd /tmp\r\npwd\r\nrm /tmp/note\r\nls /tmp\r\n' | timeout 10s qemu-system-x86_64 \
             -machine q35 -m 512M -smp 2 \
             -cdrom satanx-os.iso -boot d \
             -display none -serial stdio -monitor none \
@@ -100,6 +100,10 @@ jobs:
           grep -F "SATANX-OS x86_64 freestanding-kernel" qemu-serial.log
           grep -F "[demo] 19 + 23 = 42" qemu-serial.log
           grep -F "terminal-ok" qemu-serial.log
+          grep -F "hello-world" qemu-serial.log
+          grep -F "note" qemu-serial.log
+          grep -F "/tmp" qemu-serial.log
+          grep -F "written" qemu-serial.log
 
       - uses: actions/upload-artifact@v4
         with:
