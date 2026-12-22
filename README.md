@@ -15,14 +15,16 @@ The [SATANX programming language and compiler](https://github.com/satanxprogramm
 
 ## Current engineering state
 
-**Early freestanding kernel; boot image pipeline is being brought online. Not yet verified as bootable.**
+**Early freestanding kernel with an interactive serial terminal.** The terminal accepts serial-console input and provides a small built-in command runtime; it is not yet a graphical terminal or a userspace process shell.
 
 - [x] Dedicated OS repository and Rust workspace
 - [x] Freestanding x86-64 kernel entry point
 - [x] COM1 serial diagnostics
 - [x] Limine framebuffer and memory-map request structures
 - [x] Initial framebuffer splash fill
-- [ ] Successful CI build and QEMU boot verification
+- [x] Interactive COM1 serial terminal with line input, backspace, Ctrl+C, and bounded input
+- [x] Built-in commands: help, clear, echo, uname, version, mem, and run demo
+- [ ] Automated QEMU terminal input/command regression checks passing
 - [ ] VMware and VirtualBox boot/display/input verification
 - [ ] Memory manager, interrupts, scheduler, and userspace
 - [ ] SATANX VGPU and adapter-specific backends
