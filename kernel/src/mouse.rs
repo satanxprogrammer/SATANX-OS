@@ -12,6 +12,7 @@ pub struct MouseEvent {
     pub dy: i16,
     pub buttons: u8,
     pub pressed: u8,
+    pub released: u8,
 }
 
 fn wait_input_empty() -> bool {
@@ -75,7 +76,7 @@ pub fn poll() -> Option<MouseEvent> {
         let y = PACKET[2].load(Ordering::Relaxed) as i8 as i16;
         let buttons = first & 0x07;
         let previous = LAST_BUTTONS.swap(buttons, Ordering::Relaxed);
-        return Some(MouseEvent { dx: x, dy: -y, buttons, pressed: buttons & !previous });
+        return Some(MouseEvent { dx: x, dy: -y, buttons, pressed: buttons & !previous, released: previous & !buttons });
     }
     None
 }
