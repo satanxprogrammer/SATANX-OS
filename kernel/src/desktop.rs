@@ -517,6 +517,18 @@ mod tests {
         d.pointer_down(r.x+100,r.y+12);d.pointer_move(600,300);d.pointer_up();
         assert_ne!(d.windows()[0].bounds.x,r.x);
     }
+    #[test] fn launcher_search_field_stays_open_on_pointer_click() {
+        let mut d=Desktop::new(1280,800);d.key(b'l');
+        d.pointer_down(100,800-360+60);
+        assert!(d.launcher_open());
+    }
+    #[test] fn launcher_mouse_selection_opens_filtered_row() {
+        let mut d=Desktop::new(1280,800);d.key(b'l');
+        d.launcher_key(b's');
+        let action=d.pointer_down(60,800-360+92+8);
+        assert_eq!(action,DesktopAction::Launch(App::Settings));
+        assert_eq!(d.windows()[0].app,App::Settings);
+    }
     #[test] fn launcher_search_filters_and_launches_browser() {
         let mut d=Desktop::new(1280,800);
         d.key(b'l');
