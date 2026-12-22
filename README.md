@@ -15,26 +15,31 @@ The [SATANX programming language and compiler](https://github.com/satanxprogramm
 
 ## Current engineering state
 
-**Early freestanding kernel with an interactive serial terminal.** The terminal accepts serial-console input and provides a built-in shell with a bounded volatile RAM filesystem. Files are lost on reboot. It is not yet a graphical terminal, persistent disk filesystem, or userspace process shell.
+**Early freestanding kernel with an interactive COM1 serial terminal.** The kernel now boots through Limine in both BIOS and UEFI QEMU tests, initializes the Limine framebuffer, validates and reports the complete memory map, and exposes a small built-in shell with a bounded volatile RAM filesystem. This is still an early kernel prototype, not a complete desktop OS or userspace environment.
 
 - [x] Dedicated OS repository and Rust workspace
-- [x] Freestanding x86-64 kernel entry point
-- [x] COM1 serial diagnostics
-- [x] Limine framebuffer and memory-map request structures\n- [x] Limine bootloader handoff and hybrid BIOS/UEFI ISO assembly (BIOS boot verified in QEMU)
-- [x] Initial framebuffer splash fill
+- [x] Freestanding x86-64 kernel entry point and CI build verification
+- [x] Limine boot protocol integration and reproducible hybrid BIOS/UEFI ISO assembly
+- [x] BIOS bootloader handoff and interactive shell regression tests in QEMU
+- [x] UEFI boot from a GPT EFI System Partition using QEMU/OVMF
+- [x] Framebuffer initialization in BIOS and UEFI QEMU boots (1280x800, 32bpp)
+- [x] Complete memory-map reporting with type names, range-overflow checks, ordering/overlap validation, and per-entry CI assertions
+- [x] UEFI memory-map validation and COM1 `uname`/`mem` smoke tests (37 entries in the tested OVMF configuration)
 - [x] Interactive COM1 serial terminal with line input, backspace, Ctrl+C, and bounded input
 - [x] Built-in commands: help, clear, echo, uname, version, mem, pwd, cd, ls, mkdir, touch, cat, write, rm, and run demo
+- [x] QEMU shell regressions for relative paths, repeated separators, parent traversal, and missing `cat` arguments
 - [x] Bounded in-memory filesystem (32 entries; files up to 512 bytes; volatile)
+- [ ] VMware and VirtualBox boot/display/COM1-input verification (manual procedure: [docs/VM_TESTING.md](docs/VM_TESTING.md))
+- [ ] PS/2/USB keyboard input and graphical terminal
 - [ ] Persistent disk filesystem and block-device drivers
 - [ ] Arbitrary ELF executable loading and process execution
-- [x] Basic QEMU terminal input/command regression suite passing in CI
-- [x] QEMU shell regressions for relative paths, repeated separators, parent traversal, and missing `cat` arguments (BIOS boot test passed)
-- [ ] UEFI firmware boot verification (QEMU/OVMF test added; awaiting successful run)\n- [ ] VMware and VirtualBox boot/display/serial-input verification (manual procedure in [docs/VM_TESTING.md](docs/VM_TESTING.md))
-- [x] Complete Limine memory-map region reporting and range validation (all entries verified in BIOS QEMU CI)\n- [ ] Memory manager, interrupts, scheduler, and userspace
+- [ ] Memory manager, interrupts, scheduler, and userspace
 - [ ] SATANX VGPU and adapter-specific backends
 - [ ] Desktop compositor, window manager, and customization system
 - [ ] Java/LWJGL/OpenGL compatibility for Minecraft
 
+The CI boot artifact contains the hybrid `satanx-os.iso` and the GPT UEFI test disk `satanx-uefi.img`. The RAM filesystem is volatile; its contents are lost on reboot.
+ 
 ## Build locally
 
     rustup target add x86_64-unknown-none
