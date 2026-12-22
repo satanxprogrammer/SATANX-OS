@@ -947,13 +947,7 @@ fn desktop_render_theme(palette:desktop::Palette) {
     display_draw_text(address,pitch,width,height,22,17,"S",0x0008_1724);
     display_draw_text(address,pitch,width,height,56,17,"SATANX",0x00f0_f5fb);
     display_draw_text(address,pitch,width,height,146,17,"WAYLAND SESSION",0x008da8bf);
-    display_fill_round_rect(address,pitch,width,height,width/2-116,7,232,28,9,0x0020_3045);
-    for i in 0..4u64 {
-        let x=width/2-108+i*56;
-        let active=i==0;
-        display_fill_round_rect(address,pitch,width,height,x,11,48,20,6,if active{0x0039_526e}else{0x0020_3045});
-        display_draw_text(address,pitch,width,height,x+19,17,match i{0=>"1",1=>"2",2=>"3",_=>"4"},if active{0x0039_d5ff}else{0x00a9_bbd0});
-    }
+    display_draw_text(address,pitch,width,height,width/2-34,17,"D E S K T O P",0x005c_748b);
     display_draw_text(address,pitch,width,height,width.saturating_sub(230),17,"VGPU  SW",0x008da8bf);
     let uptime=timer::ticks()/timer::TICK_HZ;
     let minutes=(uptime/60)%100;let seconds=uptime%60;
