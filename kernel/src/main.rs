@@ -431,6 +431,7 @@ fn print_help() {
     serial_write("  hhdm          Show higher-half direct-map status\n");
     serial_write("  heap          Show early kernel heap usage\n");
     serial_write("  int3          Trigger a recoverable breakpoint test\n");
+    serial_write("  pfault        Trigger a fatal page-fault diagnostic test\n");
     serial_write("  pwd           Print current directory\n");
     serial_write("  cd PATH       Change directory\n");
     serial_write("  ls [PATH]     List directory entries\n");
@@ -470,6 +471,19 @@ fn execute_command(line: &str, cwd: &mut [u8; 96], cwd_len: &mut usize) {
         "hhdm" => report_hhdm(),
         "heap" => report_heap(),
         "int3" => unsafe { asm!("int3", options(nomem, nostack)); },
+        "pfault" => {
+            let value: u64;
+            unsafe {
+                asm!(
+                    "mov {value}, qword ptr [{address}]",
+                    value = out(reg) value,
+                    address = in(reg) 0x4000_0000_0000usize,
+                    options(nostack, readonly)
+                );
+            }
+            let _ = core::hint::black_box(value);
+            serial_write("Page-fault test unexpectedly returned\\n");
+        },
         "pwd" => { serial_write(current); serial_write("\n"); }
         "cd" => {
             let mut path = [0u8; 96];
