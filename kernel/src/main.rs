@@ -7,7 +7,8 @@ use core::ptr::{addr_of, read_volatile, write_volatile};
 
 mod ramfs;
 mod memory;
-mod heap;\nmod interrupts;
+mod heap;
+mod interrupts;
 
 const COM1: u16 = 0x3F8;
 const LIMINE_COMMON_MAGIC_0: u64 = 0xc7b1_dd30_df4c_8b88;
@@ -466,7 +467,8 @@ fn execute_command(line: &str, cwd: &mut [u8; 96], cwd_len: &mut usize) {
         "frames" => print_frame_allocator_stats(),
         "palloc" => allocate_physical_frame_command(),
         "hhdm" => report_hhdm(),
-        "heap" => report_heap(),\n        "int3" => unsafe { asm!("int3", options(nomem, nostack)); },
+        "heap" => report_heap(),
+        "int3" => unsafe { asm!("int3", options(nomem, nostack)); },
         "pwd" => { serial_write(current); serial_write("\n"); }
         "cd" => {
             let mut path = [0u8; 96];
@@ -595,7 +597,8 @@ pub extern "C" fn _start() -> ! {
     serial_write("\nSATANX-OS: Limine handoff reached\n");
     serial_write("Bootstrap: freestanding x86-64 kernel\n");
     report_memory_map();
-    interrupts::initialize();\n    initialize_hhdm();
+    interrupts::initialize();
+    initialize_hhdm();
     initialize_physical_allocator();
     initialize_framebuffer_splash();
     serial_write("SATANX-OS: early boot services initialized\n");
