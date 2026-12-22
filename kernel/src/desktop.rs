@@ -384,7 +384,8 @@ impl Desktop {
             let width=saved.width.min(sw.saturating_sub(16)).max(1);
             let height=saved.height.min(sh.saturating_sub(94)).max(1);
             let x=saved.x.min(sw.saturating_sub(width));
-            let y=saved.y.clamp(38,sh.saturating_sub(height).saturating_sub(48));
+            let max_y=sh.saturating_sub(height).saturating_sub(48).max(38);
+            let y=saved.y.clamp(38,max_y);
             win.bounds=Rect{x,y,width,height};
             win.maximized=false;
         } else {
