@@ -19,8 +19,16 @@ pub struct KernelHeap;
 impl KernelHeap{
  pub const fn new()->Self{Self}
  fn base()->usize{unsafe{addr_of_mut!(HEAP_STORAGE.0) as *mut u8 as usize}}
- fn acquire(){while LOCK.compare_exchange_weak(false,true,Ordering::Acquire,Ordering::Relaxed).is_err(){while LOCK.load(Ordering::Relaxed){spin_loop();}}}
- fn release(){LOCK.store(false,Ordering::Release);}
+ fn acquire()->bool{
+  let flags:u64;
+  unsafe{core::arch::asm!("pushfq","pop {}","cli",out(reg) flags,options(nomem));}
+  while LOCK.compare_exchange_weak(false,true,Ordering::Acquire,Ordering::Relaxed).is_err(){while LOCK.load(Ordering::Relaxed){spin_loop();}}
+  flags&(1<<9)!=0
+ }
+ fn release(restore_interrupts:bool){
+  LOCK.store(false,Ordering::Release);
+  if restore_interrupts{unsafe{core::arch::asm!("sti",options(nomem,nostack));}}
+ }
  unsafe fn initialize(base:usize){
   if !INITIALIZED.load(Ordering::Acquire){
    unsafe{write(base as *mut Block,Block{size:HEAP_SIZE,free:true});}
@@ -29,7 +37,7 @@ impl KernelHeap{
  }
  fn align_up(value:usize,alignment:usize)->Option<usize>{value.checked_add(alignment-1).map(|v|v&!(alignment-1))}
  pub fn used(&self)->usize{
-  Self::acquire();let base=Self::base();unsafe{Self::initialize(base);}
+  let restore_interrupts=Self::acquire();let base=Self::base();unsafe{Self::initialize(base);}
   let mut offset=0usize;let mut used=0usize;
   while offset+HEADER<=HEAP_SIZE{
    let b=unsafe{&*((base+offset) as *const Block)};
@@ -37,7 +45,7 @@ impl KernelHeap{
    if !b.free{used=used.saturating_add(b.size);}
    offset+=b.size;
   }
-  Self::release();used
+  Self::release(restore_interrupts);used
  }
  fn allocate(&self,layout:Layout)->*mut u8{
   Self::acquire();let base=Self::base();unsafe{Self::initialize(base);}
