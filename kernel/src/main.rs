@@ -159,6 +159,20 @@ fn serial_write_hex(mut value: u64) {
     for byte in &buffer[cursor..] { serial_write_byte(*byte); }
 }
 
+fn memory_kind_name(kind: u64) -> &'static str {
+    match kind {
+        0 => "usable",
+        1 => "reserved",
+        2 => "acpi-reclaimable",
+        3 => "acpi-nvs",
+        4 => "bad-memory",
+        5 => "bootloader-reclaimable",
+        6 => "executable-modules",
+        7 => "framebuffer",
+        _ => "unknown",
+    }
+}
+
 fn report_memory_map() {
     const MAX_MEMORY_MAP_ENTRIES: u64 = 4096;
     let response_ptr = unsafe { read_volatile(addr_of!(MEMORY_MAP_REQUEST.response)) };
@@ -214,7 +228,10 @@ fn report_memory_map() {
         serial_write("  [");
         serial_write_u64(index);
         serial_write("] kind=");
+        serial_write(memory_kind_name(entry.kind));
+        serial_write("(");
         serial_write_u64(entry.kind);
+        serial_write(")");
         serial_write(" base=");
         serial_write_hex(entry.base);
         serial_write(" length=");
