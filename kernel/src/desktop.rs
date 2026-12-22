@@ -101,7 +101,8 @@ impl Desktop {
         }
     }
     pub fn open(&mut self,app:App)->DesktopAction {
-        if let Some(i)=self.windows[..self.count].iter().position(|w|w.visible&&w.app==app&&w.workspace==self.workspace) {
+        if let Some(i)=self.windows[..self.count].iter().position(|w|w.app==app&&w.workspace==self.workspace) {
+            self.windows[i].visible=true;
             self.focus(i); return DesktopAction::Redraw;
         }
         if self.count==MAX_WINDOWS { return DesktopAction::None; }
@@ -117,6 +118,17 @@ impl Desktop {
         };
         self.count+=1; self.focus(self.count-1);
         DesktopAction::Launch(app)
+    }
+    pub fn minimize_focused(&mut self)->DesktopAction {
+        let Some(i)=self.focused else{return DesktopAction::None};
+        self.windows[i].visible=false;
+        self.windows[i].focused=false;
+        self.focused=None;
+        self.dragging=None;
+        if let Some(next)=(0..self.count).rev().find(|n|self.windows[*n].visible&&self.windows[*n].workspace==self.workspace) {
+            self.focused=Some(next);self.windows[next].focused=true;
+        }
+        DesktopAction::Redraw
     }
     pub fn close_focused(&mut self)->DesktopAction {
         let Some(i)=self.focused else{return DesktopAction::None};
@@ -188,6 +200,9 @@ impl Desktop {
                 }
                 if x>=win.bounds.x+win.bounds.width.saturating_sub(70) {
                     return self.toggle_maximize();
+                }
+                if x>=win.bounds.x+win.bounds.width.saturating_sub(104) {
+                    return self.minimize_focused();
                 }
                 if !win.maximized {
                     self.dragging=Some(i);
