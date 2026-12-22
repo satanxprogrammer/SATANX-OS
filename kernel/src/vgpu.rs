@@ -449,7 +449,8 @@ mod device_tests{
 pub struct SoftwareFramebufferBackend<'a>{pixels:&'a mut [u32],width:u32,height:u32,stride:u32,completed:u64,initialized:bool}
 impl<'a> SoftwareFramebufferBackend<'a>{
  pub fn new(pixels:&'a mut [u32],width:u32,height:u32,stride:u32)->Result<Self,VgpuError>{
-  let _=SoftwareSurface::new(pixels,width,height,stride)?;
+  let surface=SoftwareSurface::new(pixels,width,height,stride)?;
+  drop(surface);
   Ok(Self{pixels,width,height,stride,completed:0,initialized:false})
  }
  fn caps()->Capabilities{Capabilities{abi_major:ABI_MAJOR,abi_minor:ABI_MINOR,acceleration:AccelerationClass::Software,max_width:16384,max_height:16384,max_resources:MAX_RESOURCES as u32,max_command_bytes:MAX_BATCH_BYTES as u32,feature_bits:FEATURE_PRESENT|FEATURE_TIMELINE_FENCE}}
@@ -469,7 +470,7 @@ impl Backend for SoftwareFramebufferBackend<'_>{
     OP_NOP|OP_PRESENT=>{},
     OP_CLEAR=>{
      let color=u32_at(commands,offset+24).ok_or(VgpuError::CommandTruncated)?;
-     let mut surface=SoftwareSurface::new(self.pixels,self.width,self.height,self.stride)?;
+     let mut surface=SoftwareSurface::new(&mut *self.pixels,self.width,self.height,self.stride)?;
      surface.clear(color);
     },
     OP_DRAW=>return Err(VgpuError::UnsupportedFeature),
