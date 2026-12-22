@@ -1385,7 +1385,11 @@ fn terminal_loop() -> ! {
                 if action!=desktop::DesktopAction::None { desktop_render_all(&desktop_state); }
                 cursor_draw();
             }
-            if event.released & 1 != 0 { desktop_state.pointer_up(); }
+            if event.released & 1 != 0 {
+                if desktop_state.pointer_up()==desktop::DesktopAction::Redraw {
+                    cursor_hide();desktop_render_all(&desktop_state);cursor_draw();
+                }
+            }
         }
         let mut input=serial_read_byte();
         if input.is_none() {
