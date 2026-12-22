@@ -22,7 +22,7 @@ jobs:
       - name: Install image and emulator tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y xorriso qemu-system-x86 ovmf
+          sudo apt-get install -y xorriso qemu-system-x86 ovmf parted dosfstools
 
       - name: Build freestanding kernel
         run: cargo build --release -p satanx-kernel --target x86_64-unknown-none
@@ -83,6 +83,35 @@ jobs:
           grep -F "UEFI" eltorito-report.txt
           echo 'Hybrid ISO assembly completed'
 
+      - name: Build a GPT UEFI system disk for firmware testing
+        run: |
+          set -euxo pipefail
+          dd if=/dev/zero of=satanx-uefi.img bs=1M count=128
+          parted -s satanx-uefi.img mklabel gpt
+          parted -s satanx-uefi.img mkpart ESP fat32 1MiB 127MiB
+          parted -s satanx-uefi.img set 1 esp on
+          loopdev=$(sudo losetup --find --show --partscan satanx-uefi.img)
+          cleanup() {
+            sudo umount uefi-mount 2>/dev/null || true
+            sudo losetup -d "$loopdev" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          sudo udevadm settle
+          test -b "${loopdev}p1"
+          sudo mkfs.fat -F 32 "${loopdev}p1"
+          mkdir -p uefi-mount
+          sudo mount "${loopdev}p1" uefi-mount
+          bootx64=$(find limine-bin -type f -name BOOTX64.EFI -print -quit)
+          test -n "$bootx64"
+          sudo mkdir -p uefi-mount/EFI/BOOT uefi-mount/boot
+          sudo cp "$bootx64" uefi-mount/EFI/BOOT/BOOTX64.EFI
+          sudo cp limine.conf uefi-mount/limine.conf
+          sudo cp target/x86_64-unknown-none/release/satanx-kernel uefi-mount/boot/satanx-kernel
+          sync
+          sudo umount uefi-mount
+          sudo losetup -d "$loopdev"
+          trap - EXIT
+
       - name: Boot ISO and exercise interactive terminal
         run: |
           set +e
@@ -121,26 +150,29 @@ jobs:
           test "$reported_entries" -eq "$expected_entries"
           grep -F "kind=usable(0)" qemu-serial.log
 
-      - name: Boot ISO through UEFI firmware in QEMU
+      - name: Boot Limine UEFI system disk in QEMU/OVMF
         run: |
-          test -f /usr/share/OVMF/OVMF_CODE.fd
           set +e
-          printf 'uname\\r\\nmem\\r\\n' | timeout 10s qemu-system-x86_64 \\
-            -machine q35 -m 512M -smp 2 \\
-            -drive if=pflash,unit=0,format=raw,file=/usr/share/OVMF/OVMF_CODE.fd,readonly=on \\
-            -net none -cdrom satanx-os.iso \\
-            -debugcon file:ovmf-debug.log -global isa-debugcon.iobase=0x402 \\
-            -display none -serial stdio -monitor none \\
+          printf 'uname\r\nmem\r\n' | timeout 10s qemu-system-x86_64 \
+            -machine q35 -m 512M -smp 2 \
+            -drive if=pflash,unit=0,format=raw,file=/usr/share/OVMF/OVMF_CODE.fd,readonly=on \
+            -device ich9-ahci,id=sata \
+            -drive if=none,id=uefi_disk,format=raw,file=satanx-uefi.img \
+            -device ide-hd,drive=uefi_disk,bus=sata.0,bootindex=1 \
+            -boot order=c -net none \
+            -debugcon file:ovmf-debug.log -global isa-debugcon.iobase=0x402 \
+            -display none -serial stdio -monitor none \
             -no-reboot -no-shutdown > qemu-uefi-serial.log 2>&1
           qemu_status=$?
           set -e
           if [ "$qemu_status" -ne 124 ] && [ "$qemu_status" -ne 0 ]; then
             cat qemu-uefi-serial.log
-          echo '--- OVMF debug console ---'
-          cat ovmf-debug.log || true
+            cat ovmf-debug.log || true
             exit "$qemu_status"
           fi
           cat qemu-uefi-serial.log
+          echo '--- OVMF debug console ---'
+          cat ovmf-debug.log || true
           grep -F "SATANX-OS: Limine handoff reached" qemu-uefi-serial.log
           grep -F "SATANX-OS: early boot services initialized" qemu-uefi-serial.log
           grep -F "Memory map validation: passed" qemu-uefi-serial.log
