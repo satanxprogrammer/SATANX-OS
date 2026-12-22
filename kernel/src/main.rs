@@ -28,6 +28,7 @@ static mut DISPLAY_HEIGHT: u64 = 0;
 static mut DISPLAY_PITCH: u64 = 0;
 static mut DISPLAY_CURSOR_X: u64 = 32;
 static mut DISPLAY_CURSOR_Y: u64 = 136;
+static mut DISPLAY_CONSOLE_ACTIVE: bool = false;
 
 static FRAME_ALLOCATOR: sync::IrqSpinLock<memory::FrameAllocator> = sync::IrqSpinLock::new(memory::FrameAllocator::new());
 static mut HHDM_OFFSET: u64 = 0;
@@ -252,6 +253,7 @@ fn display_console_clear() {
 }
 
 fn display_console_byte(byte: u8) {
+    if !unsafe { read_volatile(core::ptr::addr_of!(DISPLAY_CONSOLE_ACTIVE)) } { return; }
     let address = unsafe { read_volatile(core::ptr::addr_of!(DISPLAY_ADDRESS)) };
     if address.is_null() { return; }
     let width = unsafe { read_volatile(core::ptr::addr_of!(DISPLAY_WIDTH)) };
@@ -612,6 +614,7 @@ fn initialize_framebuffer_splash() {
         }
     }
     unsafe {
+        write_volatile(core::ptr::addr_of_mut!(DISPLAY_CONSOLE_ACTIVE), true);
         write_volatile(core::ptr::addr_of_mut!(DISPLAY_ADDRESS), fb.address);
         write_volatile(core::ptr::addr_of_mut!(DISPLAY_WIDTH), fb.width);
         write_volatile(core::ptr::addr_of_mut!(DISPLAY_HEIGHT), fb.height);
@@ -1113,16 +1116,10 @@ pub extern "C" fn _start() -> ! {
     initialize_hhdm();
     initialize_physical_allocator();
     initialize_framebuffer_splash();
-    // Draw the graphical workspace after boot diagnostics so serial logging
-    // does not overwrite the first desktop frame.
+    // Draw the graphical workspace, then detach serial output from the
+    // framebuffer. The COM1 shell must never clear or overwrite the desktop.
     desktop_render();
-    let display_height = unsafe { read_volatile(core::ptr::addr_of!(DISPLAY_HEIGHT)) };
-    if display_height >= 180 {
-        unsafe {
-            write_volatile(core::ptr::addr_of_mut!(DISPLAY_CURSOR_X), 32);
-            write_volatile(core::ptr::addr_of_mut!(DISPLAY_CURSOR_Y), display_height - 112);
-        }
-    }
+    unsafe { write_volatile(core::ptr::addr_of_mut!(DISPLAY_CONSOLE_ACTIVE), false); }
     serial_write("SATANX-OS: early boot services initialized\n");
     terminal_loop()
 }
