@@ -78,6 +78,9 @@ jobs:
             --protective-msdos-label iso-root -o satanx-os.iso
           echo 'Installing Limine BIOS stage into ISO'
           "$limine_tool" bios-install satanx-os.iso
+          xorriso -indev satanx-os.iso -report_el_torito plain | tee eltorito-report.txt
+          grep -F "BIOS" eltorito-report.txt
+          grep -F "UEFI" eltorito-report.txt
           echo 'Hybrid ISO assembly completed'
 
       - name: Boot ISO and exercise interactive terminal
