@@ -6,7 +6,7 @@ use core::ptr::{addr_of_mut,read,write};
 use core::sync::atomic::{AtomicBool,Ordering};
 use core::hint::spin_loop;
 
-pub const HEAP_SIZE:usize=256*1024;
+pub const HEAP_SIZE:usize=9*1024*1024;
 #[repr(align(4096))] struct HeapStorage([u8;HEAP_SIZE]);
 static mut HEAP_STORAGE:HeapStorage=HeapStorage([0;HEAP_SIZE]);
 #[repr(C,align(16))] struct Block{size:usize,free:bool}
