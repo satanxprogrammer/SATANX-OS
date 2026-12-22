@@ -11,7 +11,8 @@ mod heap;
 mod interrupts;
 mod timer;
 mod sync;
-mod paging;\nmod scheduler;
+mod paging;
+mod scheduler;
 
 const COM1: u16 = 0x3F8;
 const LIMINE_COMMON_MAGIC_0: u64 = 0xc7b1_dd30_df4c_8b88;
@@ -678,7 +679,8 @@ fn run_scheduler_self_test(){
   Err(error)=>{serial_write("Scheduler: spawn failed: ");serial_write(error);serial_write("\\n");}
  }
 }
-\nfn terminal_loop() -> ! {
+
+fn terminal_loop() -> ! {
     let mut line = [0u8; LINE_CAPACITY];
     let mut length = 0usize;
     let mut cwd = [0u8; 96]; cwd[0] = 47; let mut cwd_len = 1usize;
