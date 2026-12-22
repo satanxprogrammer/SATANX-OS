@@ -626,6 +626,6 @@ mod tests {
     #[test] fn launcher_opens_selected_application() {
         let mut d=Desktop::new(1280,800);d.key(b'l');
         assert!(d.launcher_open());
-        assert_eq!(d.pointer_down(150,800-330+20),DesktopAction::Launch(App::Terminal));
+        assert_eq!(d.pointer_down(150,800-360+92+10),DesktopAction::Launch(App::Terminal));
     }
 }
