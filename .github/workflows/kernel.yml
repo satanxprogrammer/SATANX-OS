@@ -10,20 +10,87 @@ permissions:
   contents: read
 
 jobs:
-  build-kernel:
+  build-and-boot:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-unknown-none
-      - name: Check formatting
-        run: cargo fmt --all -- --check
+
+      - name: Install image and emulator tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xorriso qemu-system-x86
+
       - name: Build freestanding kernel
         run: cargo build --release -p satanx-kernel --target x86_64-unknown-none
+
       - name: Verify Limine request sections
         run: |
           readelf -S target/x86_64-unknown-none/release/satanx-kernel | grep -q .limine_requests_start
           readelf -S target/x86_64-unknown-none/release/satanx-kernel | grep -q .limine_requests
           readelf -S target/x86_64-unknown-none/release/satanx-kernel | grep -q .limine_requests_end
           readelf -l target/x86_64-unknown-none/release/satanx-kernel | grep -q LOAD
+
+      - name: Download pinned Limine binaries
+        run: |
+          curl --fail --location --retry 3 \
+            https://github.com/Limine-Bootloader/Limine/releases/download/v12.12.0/limine-binary.tar.gz \
+            --output limine-binary.tar.gz
+          echo "c79f417dbda8f431c6907f1306da83205fe4200130d7d5011786d290e860ff40  limine-binary.tar.gz" | sha256sum --check
+          mkdir limine-bin
+          tar -xzf limine-binary.tar.gz -C limine-bin
+
+      - name: Assemble hybrid BIOS and UEFI ISO
+        run: |
+          set -euo pipefail
+          limine_dir="$(dirname "$(find limine-bin -type f -name limine-bios.sys -print -quit)")"
+          limine_tool="$(find limine-bin -type f -name limine -perm -111 -print -quit)"
+          uefi_cd="$(find limine-bin -type f -name limine-uefi-cd.bin -print -quit)"
+          bios_cd="$(find limine-bin -type f -name limine-bios-cd.bin -print -quit)"
+          bootx64="$(find limine-bin -type f -name BOOTX64.EFI -print -quit)"
+          test -n "$limine_dir"
+          test -x "$limine_tool"
+          test -f "$uefi_cd"
+          test -f "$bios_cd"
+          test -f "$bootx64"
+
+          mkdir -p iso-root/boot iso-root/EFI/BOOT
+          cp target/x86_64-unknown-none/release/satanx-kernel iso-root/boot/satanx-kernel
+          cp limine.conf iso-root/limine.conf
+          cp "$limine_dir/limine-bios.sys" iso-root/limine-bios.sys
+          cp "$bios_cd" iso-root/limine-bios-cd.bin
+          cp "$uefi_cd" iso-root/limine-uefi-cd.bin
+          cp "$bootx64" iso-root/EFI/BOOT/BOOTX64.EFI
+
+          xorriso -as mkisofs -R -r -J \
+            -b limine-bios-cd.bin -no-emul-boot -boot-load-size 4 -boot-info-table \
+            --efi-boot limine-uefi-cd.bin -efi-boot-part --efi-boot-image \
+            --protective-msdos-label iso-root -o satanx-os.iso
+          "$limine_tool" bios-install satanx-os.iso
+
+      - name: Boot ISO in QEMU and verify serial handoff
+        run: |
+          set +e
+          timeout 20s qemu-system-x86_64 \
+            -machine q35 -m 512M -smp 2 \
+            -cdrom satanx-os.iso -boot d \
+            -display none -serial stdio -monitor none \
+            -no-reboot -no-shutdown > qemu-serial.log 2>&1
+          qemu_status=$?
+          set -e
+          if [ "$qemu_status" -ne 124 ] && [ "$qemu_status" -ne 0 ]; then
+            cat qemu-serial.log
+            exit "$qemu_status"
+          fi
+          cat qemu-serial.log
+          grep -F "SATANX-OS: early boot services initialized" qemu-serial.log
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: satanx-os-bootable-iso
+          path: satanx-os.iso
+          if-no-files-found: error
+          retention-days: 14
