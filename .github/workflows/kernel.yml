@@ -115,7 +115,7 @@ jobs:
       - name: Boot ISO and exercise interactive terminal
         run: |
           set +e
-          printf 'help\r\ncat\r\nuname\r\nrun demo\r\necho terminal-ok\r\nmkdir /tmp\r\nmkdir /tmp//nested\r\ncd /tmp/nested\r\ntouch note\r\nwrite note relative-data\r\ncat note\r\ncd ..\r\npwd\r\ncd ../../..\r\npwd\r\necho root-path-ok\r\ntouch /tmp/note\r\nwrite /tmp/note hello-world\r\ntouch /tmp\r\ncat /tmp/note\r\nls /tmp\r\nrm /tmp/nested/note\r\nrm /tmp/nested\r\nrm /tmp/note\r\nls /tmp\r\n' | timeout 10s qemu-system-x86_64 \
+          printf 'help\r\ncat\r\nuname\r\nrun demo\r\necho terminal-ok\r\nhhdm\r\nheap\r\nframes\r\npalloc\r\nframes\r\nmkdir /tmp\r\nmkdir /tmp//nested\r\ncd /tmp/nested\r\ntouch note\r\nwrite note relative-data\r\ncat note\r\ncd ..\r\npwd\r\ncd ../../..\r\npwd\r\necho root-path-ok\r\ntouch /tmp/note\r\nwrite /tmp/note hello-world\r\ntouch /tmp\r\ncat /tmp/note\r\nls /tmp\r\nrm /tmp/nested/note\r\nrm /tmp/nested\r\nrm /tmp/note\r\nls /tmp\r\n' | timeout 10s qemu-system-x86_64 \
             -machine q35 -m 512M -smp 2 \
             -cdrom satanx-os.iso -boot d \
             -display none -serial stdio -monitor none \
@@ -171,7 +171,7 @@ jobs:
           cp "$ovmf_vars" ovmf-vars.fd
           echo "Using OVMF firmware: $ovmf_code"
           echo "Using OVMF variables: $ovmf_vars"
-          ( sleep 12; printf 'uname\r\nmem\r\n'; sleep 1 ) | timeout 25s qemu-system-x86_64 \
+          ( sleep 12; printf 'uname\r\nmem\r\nhhdm\r\nheap\r\npalloc\r\n'; sleep 1 ) | timeout 25s qemu-system-x86_64 \
             -machine q35 -cpu max -m 512M -smp 2 \
             -drive if=pflash,unit=0,format=raw,file="$ovmf_code",readonly=on \
             -drive if=pflash,unit=1,format=raw,file=ovmf-vars.fd \
