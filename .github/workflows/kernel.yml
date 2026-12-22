@@ -135,7 +135,8 @@ jobs:
           grep -F "HHDM virtual offset: 0x" qemu-serial.log
           grep -F "Kernel heap: used=0 bytes capacity=262144 bytes" qemu-serial.log
           grep -F "Physical frame allocator: ready" qemu-serial.log
-          grep -F "mapped and zeroed through HHDM" qemu-serial.log\n          grep -F "Exception: breakpoint (vector 3) handled" qemu-serial.log
+          grep -F "mapped and zeroed through HHDM" qemu-serial.log
+          grep -F "Exception: breakpoint (vector 3) handled" qemu-serial.log\n          grep -F "Exception: breakpoint (vector 3) handled" qemu-serial.log
           grep -F "hello-world" qemu-serial.log
           grep -F "note" qemu-serial.log
           grep -F "/tmp" qemu-serial.log
@@ -171,7 +172,7 @@ jobs:
           cp "$ovmf_vars" ovmf-vars.fd
           echo "Using OVMF firmware: $ovmf_code"
           echo "Using OVMF variables: $ovmf_vars"
-          ( sleep 12; printf 'uname\r\nmem\r\nhhdm\r\nheap\r\npalloc\r\n'; sleep 1 ) | timeout 25s qemu-system-x86_64 \
+          ( sleep 12; printf 'uname\r\nmem\r\nhhdm\r\nheap\r\nint3\r\npalloc\r\n'; sleep 1 ) | timeout 25s qemu-system-x86_64 \
             -machine q35 -cpu max -m 512M -smp 2 \
             -drive if=pflash,unit=0,format=raw,file="$ovmf_code",readonly=on \
             -drive if=pflash,unit=1,format=raw,file=ovmf-vars.fd \
@@ -202,7 +203,8 @@ jobs:
           grep -F "SATANX-OS x86_64 freestanding-kernel" qemu-uefi-serial.log
           grep -F "HHDM virtual offset: 0x" qemu-uefi-serial.log
           grep -F "Kernel heap: used=0 bytes capacity=262144 bytes" qemu-uefi-serial.log
-          grep -F "mapped and zeroed through HHDM" qemu-uefi-serial.log\n          grep -F "Exception: breakpoint (vector 3) handled" qemu-uefi-serial.log
+          grep -F "mapped and zeroed through HHDM" qemu-uefi-serial.log
+          grep -F "Exception: breakpoint (vector 3) handled" qemu-uefi-serial.log\n          grep -F "Exception: breakpoint (vector 3) handled" qemu-uefi-serial.log
 
       - uses: actions/upload-artifact@v4
         if: always()
