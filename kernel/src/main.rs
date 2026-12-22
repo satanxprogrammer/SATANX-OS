@@ -550,6 +550,7 @@ fn execute_command(line: &str, cwd: &mut [u8; 96], cwd_len: &mut usize) {
         "vmtest" => run_virtual_memory_self_test(),
         "heaptest" => run_heap_self_test(),
         "pci" => run_pci_enumeration(),
+        "gfxdemo" => run_software_graphics_demo(),
         "timer" => {
             serial_write("PIT ticks: ");
             serial_write_u64(timer::ticks());
@@ -648,6 +649,39 @@ fn execute_command(line: &str, cwd: &mut [u8; 96], cwd_len: &mut usize) {
 
 
 
+
+
+fn run_software_graphics_demo(){
+ let response_ptr=unsafe{read_volatile(addr_of!(FRAMEBUFFER_REQUEST.response))};
+ if response_ptr.is_null(){serial_write("Software renderer: no framebuffer\\n");return;}
+ let response=unsafe{&*response_ptr};
+ if response.framebuffer_count==0||response.framebuffers.is_null(){serial_write("Software renderer: no display\\n");return;}
+ let fb_ptr=unsafe{read_volatile(response.framebuffers)};
+ if fb_ptr.is_null(){serial_write("Software renderer: invalid framebuffer\\n");return;}
+ let fb=unsafe{&*fb_ptr};
+ if fb.address.is_null()||fb.bpp!=32||fb.memory_model!=1||fb.pitch%4!=0||fb.pitch<fb.width.saturating_mul(4){
+  serial_write("Software renderer: unsupported framebuffer format\\n");return;
+ }
+ let Ok(width)=u32::try_from(fb.width) else{serial_write("Software renderer: width out of range\\n");return;};
+ let Ok(height)=u32::try_from(fb.height) else{serial_write("Software renderer: height out of range\\n");return;};
+ let Ok(stride)=u32::try_from(fb.pitch/4) else{serial_write("Software renderer: stride out of range\\n");return;};
+ let Some(pixel_count)=(fb.pitch/4).checked_mul(fb.height).and_then(|n|usize::try_from(n).ok()) else{
+  serial_write("Software renderer: framebuffer size overflow\\n");return;
+ };
+ let pixels=unsafe{core::slice::from_raw_parts_mut(fb.address.cast::<u32>(),pixel_count)};
+ match vgpu::SoftwareSurface::new(pixels,width,height,stride){
+  Ok(mut surface)=>{
+   surface.clear(0xff101827);
+   surface.fill_rect(0,0,width,8,0xff39d5ff);
+   surface.fill_rect(24,24,width.saturating_sub(48).min(420),height.saturating_sub(48).min(180),0xff202c42);
+   surface.fill_rect(40,40,width.saturating_sub(80).min(180),12,0xff39d5ff);
+   surface.fill_rect(40,64,width.saturating_sub(80).min(260),8,0xff6b7c99);
+   surface.fill_rect(40,84,width.saturating_sub(80).min(220),8,0xff6b7c99);
+   serial_write("Software renderer: framebuffer scene drawn (2D fallback)\\n");
+  },
+  Err(_)=>serial_write("Software renderer: framebuffer bounds rejected\\n"),
+ }
+}
 
 fn run_pci_enumeration(){
  let mut total=0u64;let mut displayed=0u64;
