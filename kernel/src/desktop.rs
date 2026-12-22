@@ -149,7 +149,7 @@ impl Desktop {
         self.count-=1; self.windows[self.count]=Window::EMPTY;
         self.focused=None; self.dragging=None;
         if self.count>0 {
-            let next=(i.min(self.count-1)); self.focused=Some(next);
+            let next=i.min(self.count-1); self.focused=Some(next);
             self.windows[next].focused=true;
         }
         DesktopAction::Redraw
@@ -207,6 +207,13 @@ impl Desktop {
             self.focus(i);
             let i=self.focused.unwrap();
             let win=self.windows[i];
+            if !win.maximized
+                && x>=win.bounds.x+win.bounds.width.saturating_sub(18)
+                && y>=win.bounds.y+win.bounds.height.saturating_sub(18) {
+                self.resizing=Some(i);
+                self.resize_start=(x,y,win.bounds.width,win.bounds.height);
+                return DesktopAction::Redraw;
+            }
             if y<win.bounds.y+TITLE_HEIGHT {
                 if x>=win.bounds.x+win.bounds.width.saturating_sub(34) {
                     return self.close_focused();
@@ -218,14 +225,8 @@ impl Desktop {
                     return self.minimize_focused();
                 }
                 if !win.maximized {
-                    if x>=win.bounds.x+win.bounds.width.saturating_sub(18)
-                        && y>=win.bounds.y+win.bounds.height.saturating_sub(18) {
-                        self.resizing=Some(i);
-                        self.resize_start=(x,y,win.bounds.width,win.bounds.height);
-                    } else {
-                        self.dragging=Some(i);
-                        self.drag_offset=(x-win.bounds.x,y-win.bounds.y);
-                    }
+                    self.dragging=Some(i);
+                    self.drag_offset=(x-win.bounds.x,y-win.bounds.y);
                 }
             }
             return DesktopAction::Redraw;
