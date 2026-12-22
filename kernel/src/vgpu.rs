@@ -53,7 +53,7 @@ pub enum VgpuError{
  ResourceTableFull,ResourceBudgetExceeded,ResourceBusy,InvalidResourceSize,
  CommandTooLarge,CommandTruncated,TooManyCommands,UnknownOpcode,
  InvalidCommandSize,InvalidSequence,UnsupportedFlags,WrongResourceKind,
- InvalidDrawCount,QueueFull,InvalidFence,InvalidSurface,
+ InvalidDrawCount,QueueFull,InvalidFence,InvalidSurface,BackendUnavailable,DeviceLost,UnsupportedFeature,
 }
 
 pub struct ResourceTable{entries:[Resource;MAX_RESOURCES],budget:u64,used:u64}
@@ -326,4 +326,18 @@ mod software_tests{
   assert_eq!(&p[8..11],&[0xffff0000,0xffff0000,0xff000000]);
   assert_eq!(p[3],0);
  }
+}
+
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub enum BackendKind{Framebuffer,Software,VirtioGpu,VmwareSvga,VirtualBoxVmsvga,QemuStandardVga}
+/// Adapter backends translate validated VGPU batches to a real device or
+/// software renderer. Implementations must be bounded and must not panic.
+pub trait Backend{
+ fn kind(&self)->BackendKind;
+ fn initialize(&mut self)->Result<Capabilities,VgpuError>;
+ fn submit(&mut self,fence:u64,commands:&[u8])->Result<(),VgpuError>;
+ /// Return the highest contiguous fence known complete, or None if no progress.
+ fn poll_completed(&mut self)->Result<Option<u64>,VgpuError>;
+ fn reset(&mut self)->Result<Capabilities,VgpuError>;
+ fn shutdown(&mut self);
 }
