@@ -1,0 +1,23 @@
+name: kernel-build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-kernel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-none
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Build freestanding kernel
+        run: cargo build --release -p satanx-kernel --target x86_64-unknown-none
