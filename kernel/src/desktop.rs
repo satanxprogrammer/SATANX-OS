@@ -1,0 +1,266 @@
+//! Retained-mode desktop state: windows, focus, workspaces and pointer interaction.
+//! Rendering is deliberately separate so this model can be unit-tested without a framebuffer.
+
+pub const MAX_WINDOWS: usize = 8;
+pub const WORKSPACES: u8 = 4;
+pub const TITLE_HEIGHT: u64 = 34;
+pub const BORDER: u64 = 1;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u8)]
+pub enum App {
+    Terminal = 1,
+    Files = 2,
+    Browser = 3,
+    Settings = 4,
+    Monitor = 5,
+}
+impl App {
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Terminal => "TERMINAL",
+            Self::Files => "FILES",
+            Self::Browser => "WEB BROWSER",
+            Self::Settings => "SETTINGS",
+            Self::Monitor => "SYSTEM MONITOR",
+        }
+    }
+    pub const fn description(self) -> &'static str {
+        match self {
+            Self::Terminal => "Kernel shell integration is being connected.",
+            Self::Files => "Browse mounted volumes and user files.",
+            Self::Browser => "SATANX WEB - network and HTML engine pending.",
+            Self::Settings => "Personalize appearance, input and workspaces.",
+            Self::Monitor => "Live CPU, memory and device telemetry.",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Rect { pub x:u64, pub y:u64, pub width:u64, pub height:u64 }
+impl Rect {
+    pub const fn contains(self,x:u64,y:u64)->bool {
+        x>=self.x && y>=self.y && x<self.x+self.width && y<self.y+self.height
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Window {
+    pub app: App,
+    pub bounds: Rect,
+    pub workspace: u8,
+    pub focused: bool,
+    pub visible: bool,
+    pub maximized: bool,
+}
+impl Window {
+    const EMPTY: Self = Self {
+        app: App::Terminal,
+        bounds: Rect{x:0,y:0,width:0,height:0},
+        workspace: 0, focused:false, visible:false, maximized:false,
+    };
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DesktopAction { None, Redraw, Launch(App), WorkspaceChanged(u8) }
+
+pub struct Desktop {
+    windows:[Window;MAX_WINDOWS],
+    count:usize,
+    focused:Option<usize>,
+    workspace:u8,
+    dragging:Option<usize>,
+    drag_offset:(u64,u64),
+    screen:(u64,u64),
+    cascade:u64,
+    launcher_open:bool,
+}
+impl Desktop {
+    pub const fn new(width:u64,height:u64)->Self {
+        Self {
+            windows:[Window::EMPTY;MAX_WINDOWS],count:0,focused:None,
+            workspace:0,dragging:None,drag_offset:(0,0),screen:(width,height),
+            cascade:0,launcher_open:false,
+        }
+    }
+    pub fn windows(&self)->&[Window] { &self.windows[..self.count] }
+    pub const fn workspace(&self)->u8 { self.workspace }
+    pub const fn launcher_open(&self)->bool { self.launcher_open }
+    pub const fn focused_index(&self)->Option<usize> { self.focused }
+
+    fn focus(&mut self,index:usize) {
+        if let Some(old)=self.focused { self.windows[old].focused=false; }
+        self.focused=Some(index);
+        self.windows[index].focused=true;
+        // Move focused window to the end: draw order is back-to-front.
+        if index+1<self.count {
+            let win=self.windows[index];
+            for i in index..self.count-1 { self.windows[i]=self.windows[i+1]; }
+            self.windows[self.count-1]=win;
+            self.focused=Some(self.count-1);
+        }
+    }
+    pub fn open(&mut self,app:App)->DesktopAction {
+        if let Some(i)=self.windows[..self.count].iter().position(|w|w.visible&&w.app==app&&w.workspace==self.workspace) {
+            self.focus(i); return DesktopAction::Redraw;
+        }
+        if self.count==MAX_WINDOWS { return DesktopAction::None; }
+        let (sw,sh)=self.screen;
+        let width=if sw<800 {sw.saturating_sub(24)} else {680.min(sw.saturating_sub(80))};
+        let height=if sh<560 {sh.saturating_sub(100)} else {460.min(sh.saturating_sub(150))};
+        let step=(self.cascade%5)*24; self.cascade=self.cascade.wrapping_add(1);
+        let x=((sw-width)/2+step).min(sw.saturating_sub(width));
+        let y=(sh-height)/2+step;
+        self.windows[self.count]=Window{
+            app,bounds:Rect{x,y,width,height},workspace:self.workspace,
+            focused:false,visible:true,maximized:false,
+        };
+        self.count+=1; self.focus(self.count-1);
+        DesktopAction::Launch(app)
+    }
+    pub fn close_focused(&mut self)->DesktopAction {
+        let Some(i)=self.focused else{return DesktopAction::None};
+        for n in i..self.count-1 { self.windows[n]=self.windows[n+1]; }
+        self.count-=1; self.windows[self.count]=Window::EMPTY;
+        self.focused=None; self.dragging=None;
+        if self.count>0 {
+            let next=(i.min(self.count-1)); self.focused=Some(next);
+            self.windows[next].focused=true;
+        }
+        DesktopAction::Redraw
+    }
+    pub fn switch_workspace(&mut self,workspace:u8)->DesktopAction {
+        if workspace>=WORKSPACES || workspace==self.workspace{return DesktopAction::None;}
+        self.workspace=workspace; self.dragging=None; self.focused=None;
+        for i in 0..self.count { self.windows[i].focused=false; }
+        if let Some(i)=(0..self.count).rev().find(|i|self.windows[*i].visible&&self.windows[*i].workspace==workspace) {
+            self.focused=Some(i); self.windows[i].focused=true;
+        }
+        DesktopAction::WorkspaceChanged(workspace)
+    }
+    pub fn toggle_maximize(&mut self)->DesktopAction {
+        let Some(i)=self.focused else{return DesktopAction::None};
+        let (sw,sh)=self.screen;
+        let win=&mut self.windows[i];
+        if win.maximized {
+            win.bounds.width=680.min(sw.saturating_sub(80));
+            win.bounds.height=460.min(sh.saturating_sub(150));
+            win.bounds.x=(sw-win.bounds.width)/2; win.bounds.y=(sh-win.bounds.height)/2;
+            win.maximized=false;
+        } else {
+            win.bounds=Rect{x:8,y:46,width:sw.saturating_sub(16),height:sh.saturating_sub(116)};
+            win.maximized=true;
+        }
+        DesktopAction::Redraw
+    }
+    pub fn pointer_down(&mut self,x:u64,y:u64)->DesktopAction {
+        let (sw,sh)=self.screen;
+        if self.launcher_open {
+            self.launcher_open=false;
+            if y>=sh.saturating_sub(330) {
+                let row=((y-(sh-330))/52).min(4);
+                let app=match row {0=>App::Terminal,1=>App::Files,2=>App::Browser,3=>App::Settings,_=>App::Monitor};
+                return self.open(app);
+            }
+            return DesktopAction::Redraw;
+        }
+        if y>=sh.saturating_sub(62) {
+            if x<100 { self.launcher_open=true; return DesktopAction::Redraw; }
+            let slot=((x.saturating_sub(sw/2-170))/64).min(4);
+            if x>=sw/2-170 && x<=sw/2+170 {
+                let app=match slot {0=>App::Terminal,1=>App::Files,2=>App::Browser,3=>App::Settings,_=>App::Monitor};
+                return self.open(app);
+            }
+        }
+        if y<38 && x>=sw.saturating_sub(220) {
+            let ws=((x-(sw-220))/48).min(3) as u8;
+            return self.switch_workspace(ws);
+        }
+        for i in (0..self.count).rev() {
+            let w=self.windows[i];
+            if !w.visible||w.workspace!=self.workspace||!w.bounds.contains(x,y){continue;}
+            self.focus(i);
+            let i=self.focused.unwrap();
+            let win=self.windows[i];
+            if y<win.bounds.y+TITLE_HEIGHT {
+                if x>=win.bounds.x+win.bounds.width.saturating_sub(34) {
+                    return self.close_focused();
+                }
+                if x>=win.bounds.x+win.bounds.width.saturating_sub(70) {
+                    return self.toggle_maximize();
+                }
+                if !win.maximized {
+                    self.dragging=Some(i);
+                    self.drag_offset=(x-win.bounds.x,y-win.bounds.y);
+                }
+            }
+            return DesktopAction::Redraw;
+        }
+        self.focused=None;
+        for i in 0..self.count { self.windows[i].focused=false; }
+        DesktopAction::None
+    }
+    pub fn pointer_move(&mut self,x:u64,y:u64)->DesktopAction {
+        let Some(i)=self.dragging else{return DesktopAction::None};
+        let (sw,sh)=self.screen; let w=&mut self.windows[i];
+        let nx=x.saturating_sub(self.drag_offset.0).min(sw.saturating_sub(w.bounds.width));
+        let ny=y.saturating_sub(self.drag_offset.1).clamp(38,sh.saturating_sub(78));
+        w.bounds.x=nx;w.bounds.y=ny;DesktopAction::Redraw
+    }
+    pub fn pointer_up(&mut self)->DesktopAction {
+        if self.dragging.take().is_some(){DesktopAction::Redraw}else{DesktopAction::None}
+    }
+    pub fn key(&mut self,key:u8)->DesktopAction {
+        match key.to_ascii_lowercase() {
+            b'1'=>self.switch_workspace(0),b'2'=>self.switch_workspace(1),
+            b'3'=>self.switch_workspace(2),b'4'=>self.switch_workspace(3),
+            b'l'=>{self.launcher_open=!self.launcher_open;DesktopAction::Redraw},
+            b't'=>self.open(App::Terminal),b'f'=>self.open(App::Files),
+            b'b'=>self.open(App::Browser),b's'=>self.open(App::Settings),
+            b'm'=>self.open(App::Monitor),b'x'=>self.close_focused(),
+            b'z'=>self.toggle_maximize(),b'h'=>{self.launcher_open=false;DesktopAction::Redraw},
+            _=>DesktopAction::None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn opens_and_focuses_windows() {
+        let mut d=Desktop::new(1280,800);
+        assert_eq!(d.open(App::Terminal),DesktopAction::Launch(App::Terminal));
+        assert_eq!(d.open(App::Files),DesktopAction::Launch(App::Files));
+        assert_eq!(d.windows().len(),2);
+        assert_eq!(d.windows()[1].app,App::Files);
+        assert_eq!(d.focused_index(),Some(1));
+    }
+    #[test] fn opening_existing_app_focuses_instead_of_duplicating() {
+        let mut d=Desktop::new(1280,800);d.open(App::Terminal);d.open(App::Files);
+        d.open(App::Terminal);assert_eq!(d.windows().len(),2);
+        assert_eq!(d.windows()[1].app,App::Terminal);
+    }
+    #[test] fn close_restores_previous_window_focus() {
+        let mut d=Desktop::new(1280,800);d.open(App::Terminal);d.open(App::Files);
+        d.close_focused();assert_eq!(d.focused_index(),Some(0));
+        assert_eq!(d.windows()[0].app,App::Terminal);
+    }
+    #[test] fn workspaces_hide_and_restore_windows() {
+        let mut d=Desktop::new(1280,800);d.open(App::Terminal);
+        assert_eq!(d.switch_workspace(1),DesktopAction::WorkspaceChanged(1));
+        assert_eq!(d.windows()[0].workspace,0);
+        d.open(App::Browser);d.switch_workspace(0);
+        assert_eq!(d.windows()[0].app,App::Terminal);
+    }
+    #[test] fn titlebar_drag_moves_window() {
+        let mut d=Desktop::new(1280,800);d.open(App::Terminal);
+        let r=d.windows()[0].bounds;
+        d.pointer_down(r.x+100,r.y+12);d.pointer_move(600,300);d.pointer_up();
+        assert_ne!(d.windows()[0].bounds.x,r.x);
+    }
+    #[test] fn launcher_opens_selected_application() {
+        let mut d=Desktop::new(1280,800);d.key(b'l');
+        assert!(d.launcher_open());
+        assert_eq!(d.pointer_down(150,800-330+20),DesktopAction::Launch(App::Terminal));
+    }
+}
