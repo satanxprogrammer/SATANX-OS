@@ -5,12 +5,20 @@ A checked box means repository code exists; it does not imply the whole operatin
 ## Product goals
 
 - Linux-like general-purpose desktop operating system.
-- Polished, attractive default desktop experience inspired by Hyprland's tiling workflow.
-- Deep customization: themes, layouts, animations, keybindings, panels, widgets, and workflows.
-- Broad built-in development, administration, privacy, and cybersecurity toolkit, including authorized penetration-testing tools.
-- **Rust is the primary implementation language** for the kernel, drivers, system services, compositor, and graphics stack. Use architecture-specific assembly only where required.
-- The SATANX programming language/compiler is a separate project; integrate its tooling and runtime as supported, but the OS does not wait for or require the SATANX compiler.
-- User-stated performance target: Minecraft Java Edition 1.20.1 at 100+ FPS, highest settings, within 512 MiB RAM. This is an unverified stretch target, not a demonstrated capability or guarantee. Preserve the target and validate it experimentally on specified hardware.
+- Polished default desktop inspired by Hyprland's tiling workflow, with themes, layouts, animations, keybindings, panels, widgets, and deep customization.
+- Broad built-in development, administration, privacy, and cybersecurity tools, including authorized penetration-testing utilities.
+- **Rust is the permanent primary implementation language** for the kernel, drivers, system services, compositor, graphics stack, and desktop. Assembly is limited to necessary architecture-specific boot/CPU operations.
+- SATANX is a separate programming-language/compiler project; its tooling may be supported as an application ecosystem, but it is not the OS implementation language.
+- Run on physical x86-64 hardware and common hypervisors: VMware, VirtualBox, QEMU/KVM, and other environments where suitable virtual devices are exposed.
+- User-stated performance target: Minecraft Java Edition 1.20.1 at 100+ FPS, highest settings, within 512 MiB total RAM. This is an unverified stretch target, not a demonstrated capability or guarantee. Preserve the target; benchmark rather than silently lowering it.
+
+## Memory budgets and performance constraints
+
+- Target total system RAM: 512 MiB, without requiring swap.
+- Earlier planning budgets: up to 64 MiB for kernel plus essential headless services; up to 192 MiB for a minimal interactive system.
+- These are design budgets, not measured current usage. The desktop, drivers, Java runtime, game, and graphics buffers all compete for the same memory.
+- The 100+ FPS Minecraft target at highest settings within 512 MiB is exceptionally aggressive. It must remain a target, not be represented as achieved or guaranteed.
+- Benchmarks must report host CPU/GPU, hypervisor and version, virtual adapter, 3D acceleration settings, guest RAM/CPU allocation, resolution, render distance, JVM heap, process RSS, FPS, 1% lows, and frame times.
 
 ## Stage 0 — repository and kernel foundation
 
@@ -31,6 +39,7 @@ A checked box means repository code exists; it does not imply the whole operatin
 - [ ] Validate bootloader handoff in QEMU
 - [ ] Capture and validate all memory-map regions
 - [ ] Reproducible BIOS and UEFI boot images
+- [ ] Boot and input/display smoke tests in VMware and VirtualBox
 
 ## Stage 2 — minimum kernel services
 
@@ -40,46 +49,60 @@ A checked box means repository code exists; it does not imply the whole operatin
 - [ ] Programmable timer
 - [ ] Basic scheduler and kernel synchronization
 
-## Stage 3 — desktop, devices, and graphics
+## Stage 3 — virtual GPU, graphics, and desktop
 
-- [ ] PCI device enumeration
+### SATANX VGPU architecture
+
+- [ ] Define a stable guest-facing VGPU ABI independent of any one physical or virtual adapter
+- [ ] Command queues, validation, synchronization, fences, and resource lifetime management
+- [ ] Buffer, texture, render-target, and shader resource model
+- [ ] Capability discovery and explicit feature negotiation
+- [ ] Backend interface for native hardware GPU drivers
+- [ ] VMware virtual graphics backend (SVGA/SVGA3D capabilities where exposed)
+- [ ] VirtualBox graphics backend (VMSVGA/VBoxSVGA capabilities where exposed)
+- [ ] VirtIO-GPU backend, including virgl where available
+- [ ] QEMU/Bochs/standard framebuffer fallback for boot and basic display
+- [ ] Software renderer fallback for correctness and basic desktop operation
+- [ ] GPU reset, device-loss recovery, and bounded resource accounting
+- [ ] OpenGL compatibility/translation layer required by Minecraft Java Edition 1.20.1
+- [ ] Hardware-accelerated 3D path verified separately for each supported adapter
+
+The VGPU is SATANX-OS's own graphics API, resource model, and command/runtime layer. It is not a fictional GPU and cannot create physical acceleration where the host or hypervisor does not expose it. VMware, VirtualBox, and QEMU expose different virtual devices and feature sets; each needs its own guest driver/backend and capability checks. If 3D acceleration is disabled or unavailable, the OS must still boot and display a usable desktop through a fallback, but high-performance Minecraft is not expected from software rendering.
+
+### Desktop
+
+- [ ] PCI/device enumeration and graphics-device discovery
 - [ ] Framebuffer console and input stack
 - [ ] Storage, audio, network, USB, and power-management drivers
-- [ ] VGPU ABI, command validation, and resource lifetime model
-- [ ] Hardware graphics backends and GPU acceleration
-- [ ] Software renderer for fallback and testing
-- [ ] Window server, compositor, tiling WM, and polished default shell
+- [ ] Window server, compositor, tiling window manager, and polished default shell
 - [ ] Theme, layout, animation, shortcut, panel, and widget customization
-
-A VGPU is an OS graphics interface and command/resource model. It cannot manufacture physical GPU hardware or hardware acceleration. The software renderer is not expected to deliver high-end 3D game performance.
+- [ ] Responsive low-memory mode for 512 MiB machines
 
 ## Stage 4 — userspace and system platform
 
 - [ ] Process and userspace ABI
 - [ ] Filesystem, networking, audio, and windowing
 - [ ] Package manager and reproducible system updates
-- [ ] Rust standard-library/runtime support appropriate to the OS ABI
+- [ ] Rust runtime support appropriate to the OS ABI
 - [ ] Developer, diagnostics, privacy, and system-administration tools
 - [ ] Authorized penetration-testing toolkit with clear permission boundaries
-- [ ] Integrate SATANX compiler/tooling as an optional supported development environment
+- [ ] SATANX compiler/tooling as an optional supported development environment
 
 ## Stage 5 — gaming and compatibility
 
 - [ ] Java 17-compatible runtime
 - [ ] LWJGL platform integration
 - [ ] OpenGL compatibility layer required by Minecraft Java Edition 1.20.1
-- [ ] Hardware GPU drivers and acceleration for target devices
-- [ ] Validate Minecraft on real hardware
-
-## Memory and performance requirements
-
-The 512 MiB system budget and 100+ FPS Minecraft target are user requirements, not measured results. Benchmark every milestone on named CPU/GPU/driver combinations. Report OS idle RSS, compositor and driver memory, JVM heap, native buffers, game RSS, resolution, render distance, graphics settings, FPS, 1% lows, and frame times. Do not claim the target is met without repeatable real-hardware results.
+- [ ] Hardware-accelerated VGPU backends on supported physical and virtual adapters
+- [ ] Minecraft launch, rendering, input, audio, and networking tests
+- [ ] Repeatable real-hardware and VM benchmarks against the stated 100+ FPS / highest-settings / 512 MiB target
 
 ## Completion rules
 
 - A compiled ELF is not automatically a bootable kernel.
 - A bootable kernel is not automatically a usable operating system.
 - A framebuffer is not an OpenGL implementation.
-- A VGPU API is not a physical GPU driver.
+- A VGPU API is not a physical GPU driver or a guarantee of host acceleration.
+- A hypervisor boot test is not proof that every virtual GPU backend works.
 - A specification is not an implementation.
-- No performance target is complete until benchmarked.
+- No memory or performance target is complete until measured and reproducible.
