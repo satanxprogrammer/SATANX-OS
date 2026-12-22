@@ -1,8 +1,8 @@
 //! Physical frame allocator with bounded live-allocation tracking and reuse.
 pub const FRAME_SIZE:u64=4096;
 pub const MAX_REGIONS:usize=256;
-pub const FREE_LIST_CAPACITY:usize=4096;
-pub const LIVE_FRAME_CAPACITY:usize=8192;
+pub const FREE_LIST_CAPACITY:usize=131072;
+pub const LIVE_FRAME_CAPACITY:usize=131072;
 
 #[inline] pub fn direct_map_address(hhdm_offset:u64,physical_address:u64)->Option<u64>{hhdm_offset.checked_add(physical_address)}
 
