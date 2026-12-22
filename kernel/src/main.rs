@@ -17,6 +17,7 @@ mod vgpu;
 mod pci;
 mod keyboard;
 mod mouse;
+mod desktop;
 
 const COM1: u16 = 0x3F8;
 const LIMINE_COMMON_MAGIC_0: u64 = 0xc7b1_dd30_df4c_8b88;
@@ -780,6 +781,77 @@ fn desktop_panel_render(panel:u8) {
     display_draw_text(a,p,w,h,x+24,y+118,"MOUSE INPUT: PS/2 POLLING",0x00d0_dbea);
     display_draw_text(a,p,w,h,x+24,y+154,"VGPU: SOFTWARE FRAMEBUFFER",0x008b_a3ba);
 }
+fn desktop_render_all(state:&desktop::Desktop) {
+    desktop_render();
+    let a=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_ADDRESS))};
+    let w=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_WIDTH))};
+    let h=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_HEIGHT))};
+    let p=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_PITCH))};
+    for win in state.windows() {
+        if win.workspace!=state.workspace(){continue;}
+        let r=win.bounds;
+        display_fill_rect(a,p,w,h,r.x+6,r.y+8,r.width,r.height,0x0003_0710);
+        display_fill_rect(a,p,w,h,r.x,r.y,r.width,r.height,if win.focused{0x001b_2a3d}else{0x0015_2030});
+        display_fill_rect(a,p,w,h,r.x,r.y,r.width,desktop::TITLE_HEIGHT,if win.focused{0x0028_4058}else{0x001e_2e42});
+        display_fill_rect(a,p,w,h,r.x,r.y,3,r.height,if win.focused{0x0039_d5ff}else{0x004a_6078});
+        display_draw_text(a,p,w,h,r.x+18,r.y+13,win.app.title(),0x00f0_f5fc);
+        display_fill_rect(a,p,w,h,r.x+r.width-92,r.y+10,12,12,0x007e_9bb8);
+        display_fill_rect(a,p,w,h,r.x+r.width-66,r.y+10,12,12,0x007e_9bb8);
+        display_fill_rect(a,p,w,h,r.x+r.width-38,r.y+8,20,18,0x00b4_4657);
+        display_draw_text(a,p,w,h,r.x+24,r.y+58,win.app.description(),0x00d0_dbea);
+        match win.app {
+            desktop::App::Terminal=>{
+                display_fill_rect(a,p,w,h,r.x+18,r.y+92,r.width-36,r.height-112,0x0008_101a);
+                display_draw_text(a,p,w,h,r.x+34,r.y+116,"SATANX KERNEL CONSOLE",0x0039_d5ff);
+                display_draw_text(a,p,w,h,r.x+34,r.y+148,"SERIAL COMMANDS: USE THE CODESPACE TERMINAL",0x00d0_dbea);
+                display_draw_text(a,p,w,h,r.x+34,r.y+180,"NATIVE GRAPHICAL TTY IS STILL IN DEVELOPMENT",0x008b_a3ba);
+            }
+            desktop::App::Files=>{
+                display_fill_rect(a,p,w,h,r.x+18,r.y+92,r.width-36,32,0x0023_3449);
+                display_draw_text(a,p,w,h,r.x+30,r.y+104,"/ HOME",0x0039_d5ff);
+                for row in 0..4u64 {
+                    let yy=r.y+148+row*42;
+                    display_fill_rect(a,p,w,h,r.x+24,yy,r.width-48,34,if row%2==0{0x001d_2d40}else{0x0019_283a});
+                    display_draw_text(a,p,w,h,r.x+40,yy+12,match row{0=>"HOME",1=>"DOCUMENTS",2=>"DOWNLOADS",_=>"SYSTEM"},0x00d0_dbea);
+                }
+            }
+            desktop::App::Browser=>{
+                display_fill_rect(a,p,w,h,r.x+18,r.y+92,r.width-36,34,0x0023_3449);
+                display_draw_text(a,p,w,h,r.x+32,r.y+104,"https://start.satanx",0x00d0_dbea);
+                display_draw_text(a,p,w,h,r.x+34,r.y+164,"WELCOME TO SATANX WEB",0x0039_d5ff);
+                display_draw_text(a,p,w,h,r.x+34,r.y+198,"NETWORK STACK AND HTML ENGINE NOT CONNECTED",0x008b_a3ba);
+            }
+            desktop::App::Settings=>{
+                for row in 0..4u64 {
+                    let yy=r.y+100+row*54;
+                    display_fill_rect(a,p,w,h,r.x+24,yy,r.width-48,42,0x0020_3044);
+                    display_draw_text(a,p,w,h,r.x+40,yy+15,match row{0=>"APPEARANCE",1=>"WORKSPACES",2=>"INPUT",_=>"PERFORMANCE"},0x00d0_dbea);
+                }
+            }
+            desktop::App::Monitor=>{
+                for i in 0..5u64 {
+                    let yy=r.y+116+i*46;
+                    display_draw_text(a,p,w,h,r.x+30,yy,match i{0=>"CPU - TELEMETRY PENDING",1=>"MEMORY - ALLOCATOR METRICS",2=>"GPU - SOFTWARE FALLBACK",3=>"DISK - DEVICE DISCOVERY",_=>"NETWORK - DRIVER PENDING"},0x00d0_dbea);
+                    display_fill_rect(a,p,w,h,r.x+390,yy-2,220,12,0x002d_435c);
+                    display_fill_rect(a,p,w,h,r.x+390,yy-2,if i==2{34}else{4},12,0x0039_d5ff);
+                }
+            }
+        }
+    }
+    if state.launcher_open() {
+        let py=h.saturating_sub(330);
+        display_fill_rect(a,p,w,h,24,py+6,300,310,0x0003_0710);
+        display_fill_rect(a,p,w,h,18,py,300,310,0x0018_2639);
+        display_fill_rect(a,p,w,h,18,py,300,38,0x0028_4058);
+        display_draw_text(a,p,w,h,34,py+14,"APPLICATIONS",0x0039_d5ff);
+        let labels=["TERMINAL","FILES","WEB BROWSER","SETTINGS","SYSTEM MONITOR"];
+        for i in 0..5u64 {
+            display_fill_rect(a,p,w,h,30,py+48+i*50,276,44,0x0020_3044);
+            display_draw_text(a,p,w,h,48,py+65+i*50,labels[i as usize],0x00e6_edf3);
+        }
+    }
+}
+
 fn desktop_mouse_click(x:u64,y:u64,w:u64,h:u64,panel:&mut u8) {
     if *panel!=0 {
         let left=w/2-230; let top=h/2-150;
@@ -1159,22 +1231,31 @@ fn terminal_loop() -> ! {
     let mut line = [0u8; LINE_CAPACITY];
     let mut length = 0usize;
     let mut cwd = [0u8; 96]; cwd[0] = 47; let mut cwd_len = 1usize;
-    let mut active_panel = 0u8;
+    let mut desktop_state = desktop::Desktop::new(
+        unsafe { read_volatile(core::ptr::addr_of!(DISPLAY_WIDTH)) },
+        unsafe { read_volatile(core::ptr::addr_of!(DISPLAY_HEIGHT)) },
+    );
     serial_write("\nSATANX-OS terminal 0.1.0\nType 'help' for commands.\n");
     serial_write("satanx> ");
     loop {
         if let Some(event) = mouse::poll() {
-            if event.dx != 0 || event.dy != 0 { cursor_move(event.dx, event.dy); }
+            if event.dx != 0 || event.dy != 0 {
+                cursor_move(event.dx, event.dy);
+                let x=unsafe{read_volatile(core::ptr::addr_of!(CURSOR_X))};
+                let y=unsafe{read_volatile(core::ptr::addr_of!(CURSOR_Y))};
+                if desktop_state.pointer_move(x,y)==desktop::DesktopAction::Redraw {
+                    cursor_hide(); desktop_render_all(&desktop_state); cursor_draw();
+                }
+            }
             if event.pressed & 1 != 0 {
-                let x = unsafe { read_volatile(core::ptr::addr_of!(CURSOR_X)) };
-                let y = unsafe { read_volatile(core::ptr::addr_of!(CURSOR_Y)) };
+                let x=unsafe{read_volatile(core::ptr::addr_of!(CURSOR_X))};
+                let y=unsafe{read_volatile(core::ptr::addr_of!(CURSOR_Y))};
                 cursor_hide();
-                desktop_mouse_click(x, y,
-                    unsafe { read_volatile(core::ptr::addr_of!(DISPLAY_WIDTH)) },
-                    unsafe { read_volatile(core::ptr::addr_of!(DISPLAY_HEIGHT)) },
-                    &mut active_panel);
+                let action=desktop_state.pointer_down(x,y);
+                if action!=desktop::DesktopAction::None { desktop_render_all(&desktop_state); }
                 cursor_draw();
             }
+            if event.released & 1 != 0 { desktop_state.pointer_up(); }
         }
         if let Some(byte) = serial_read_byte().or_else(keyboard::poll_char) {
             match byte {
