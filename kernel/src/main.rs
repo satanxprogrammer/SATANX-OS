@@ -772,9 +772,10 @@ fn desktop_render_theme(palette:desktop::Palette) {
     // Welcome window.
     let wx = width/2 - 210;
     let wy = height/2 - 126;
-    display_fill_rect(address,pitch,width,height,wx+5,wy+7,420,252,palette.shadow);
-    display_fill_rect(address,pitch,width,height,wx,wy,420,252,palette.surface);
-    display_fill_rect(address,pitch,width,height,wx,wy,420,34,palette.titlebar);
+    display_fill_round_rect(address,pitch,width,height,wx+5,wy+7,420,252,12,palette.shadow);
+    display_fill_round_rect(address,pitch,width,height,wx,wy,420,252,12,palette.surface);
+    display_fill_round_rect(address,pitch,width,height,wx,wy,420,44,12,palette.titlebar);
+    display_fill_rect(address,pitch,width,height,wx,wy+30,420,14,palette.titlebar);
     display_fill_rect(address,pitch,width,height,wx,wy,3,252,palette.accent);
     display_draw_text(address,pitch,width,height,wx+18,wy+13,"WELCOME TO SATANX-OS",palette.text);
     display_draw_text(address,pitch,width,height,wx+24,wy+62,"YOUR SYSTEM. YOUR WORKSPACE.",palette.accent);
