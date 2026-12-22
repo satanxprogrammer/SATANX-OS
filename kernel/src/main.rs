@@ -1205,6 +1205,9 @@ fn desktop_render_all(state:&desktop::Desktop) {
     let mut task_x=w/2-220;
     for win in state.windows() {
         if win.workspace!=state.workspace(){continue;}
+        if state.hovered()==Some(desktop::HoverTarget::Taskbar(win.app)) {
+            display_fill_round_rect(a,p,w,h,task_x,h-25,44,12,5,palette.accent_surface);
+        }
         display_fill_rect(a,p,w,h,task_x,h-20,44,3,if win.visible{palette.accent}else{palette.border});
         task_x=task_x.saturating_add(48);
     }
