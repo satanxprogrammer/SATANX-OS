@@ -43,6 +43,10 @@ jobs:
           echo "c79f417dbda8f431c6907f1306da83205fe4200130d7d5011786d290e860ff40  limine-binary.tar.gz" | sha256sum --check
           mkdir limine-bin
           tar -xzf limine-binary.tar.gz -C limine-bin
+          # The release ships the host utility as portable source; compile it here.
+          limine_dir="$(dirname "$(find limine-bin -type f -name limine-bios.sys -print -quit)")"
+          test -n "$limine_dir"
+          make -C "$limine_dir"
 
       - name: Assemble hybrid BIOS and UEFI ISO
         run: |
