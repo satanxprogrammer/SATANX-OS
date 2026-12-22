@@ -40,6 +40,10 @@ The [SATANX programming language and compiler](https://github.com/satanxprogramm
 
 The CI boot artifact contains the hybrid `satanx-os.iso` and the GPT UEFI test disk `satanx-uefi.img`. The RAM filesystem is volatile; its contents are lost on reboot.
  
+## Run the ISO in GitHub Codespaces
+
+See [docs/CODESPACES-VM.md](docs/CODESPACES-VM.md) for the QEMU + browser-based noVNC launcher. Start it with `bash scripts/codespace-vm.sh` from a Codespace terminal.
+
 ## Build locally
 
     rustup target add x86_64-unknown-none
