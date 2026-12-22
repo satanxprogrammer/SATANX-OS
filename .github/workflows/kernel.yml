@@ -29,6 +29,11 @@ jobs:
           rustc --edition=2024 --test kernel/src/memory.rs -o /tmp/satanx-memory-tests
           /tmp/satanx-memory-tests
 
+      - name: Test VGPU ABI and command validator
+        run: |
+          rustc --edition=2024 --test kernel/src/vgpu.rs -o /tmp/satanx-vgpu-tests
+          /tmp/satanx-vgpu-tests
+
       - name: Build freestanding kernel
         run: cargo build --release -p satanx-kernel --target x86_64-unknown-none
 
