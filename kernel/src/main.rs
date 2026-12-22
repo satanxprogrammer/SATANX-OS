@@ -715,7 +715,20 @@ fn present_framebuffer() {
     }
 }
 
+fn display_blend_rgb(a:u32,b:u32,step:u32,total:u32)->u32 {
+    let total=total.max(1);
+    let channel=|shift:u32| {
+        let left=(a>>shift)&0xff;let right=(b>>shift)&0xff;
+        (left*(total-step.min(total))+right*step.min(total))/total
+    };
+    (channel(16)<<16)|(channel(8)<<8)|channel(0)
+}
+
 fn desktop_render() {
+    desktop_render_theme(desktop::ThemeId::Midnight.palette());
+}
+
+fn desktop_render_theme(palette:desktop::Palette) {
     let address = unsafe { read_volatile(core::ptr::addr_of!(DISPLAY_ADDRESS)) };
     let width = unsafe { read_volatile(core::ptr::addr_of!(DISPLAY_WIDTH)) };
     let height = unsafe { read_volatile(core::ptr::addr_of!(DISPLAY_HEIGHT)) };
@@ -723,67 +736,67 @@ fn desktop_render() {
     if address.is_null() || width < 640 || height < 400 { return; }
 
     // Dark, layered wallpaper with a subtle cyan horizon.
-    display_fill_rect(address,pitch,width,height,0,0,width,height,0x000b_1220);
+    display_fill_rect(address,pitch,width,height,0,0,width,height,palette.background);
     for y in 0..height {
         let t = (y.saturating_mul(20) / height.max(1)) as u32;
-        let color = 0x000b_1220u32 + (t << 8) + (t / 2);
+        let color = display_blend_rgb(palette.background,palette.background_alt,t,20);
         display_fill_rect(address,pitch,width,height,0,y,width,1,color);
     }
-    display_fill_rect(address,pitch,width,height,0,height/2,width,height/2,0x000e_1b2b);
-    display_fill_rect(address,pitch,width,height,width/3,height/3,width/2,2,0x0011_3349);
-    display_fill_rect(address,pitch,width,height,width/4,height/3,2,height/3,0x0011_3349);
+    display_fill_rect(address,pitch,width,height,0,height/2,width,height/2,palette.background_alt);
+    display_fill_rect(address,pitch,width,height,width/3,height/3,width/2,2,palette.border);
+    display_fill_rect(address,pitch,width,height,width/4,height/3,2,height/3,palette.border);
 
     // Top system bar.
-    display_fill_rect(address,pitch,width,height,0,0,width,38,0x0010_1928);
-    display_fill_rect(address,pitch,width,height,0,37,width,1,0x0030_526b);
-    display_draw_text(address,pitch,width,height,18,13,"SATANX",0x0039_d5ff);
-    display_draw_text(address,pitch,width,height,116,13,"WORKSPACE",0x00a9_bbd0);
-    display_draw_text(address,pitch,width,height,width.saturating_sub(350),13,"VGPU: SOFTWARE",0x008b_a3ba);
+    display_fill_rect(address,pitch,width,height,0,0,width,38,palette.topbar);
+    display_fill_rect(address,pitch,width,height,0,37,width,1,palette.border);
+    display_draw_text(address,pitch,width,height,18,13,"SATANX",palette.accent);
+    display_draw_text(address,pitch,width,height,116,13,"WORKSPACE",palette.muted);
+    display_draw_text(address,pitch,width,height,width.saturating_sub(350),13,"VGPU: SOFTWARE",palette.muted);
     for i in 0..4u64 {
         let x=width.saturating_sub(220)+i*48;
-        display_fill_rect(address,pitch,width,height,x,7,34,24,if i==0{0x0039_526e}else{0x001b_2a3d});
-        display_draw_text(address,pitch,width,height,x+13,15,match i{0=>"1",1=>"2",2=>"3",_=>"4"},0x00e6_edf3);
+        display_fill_rect(address,pitch,width,height,x,7,34,24,if i==0{palette.accent_surface}else{palette.surface});
+        display_draw_text(address,pitch,width,height,x+13,15,match i{0=>"1",1=>"2",2=>"3",_=>"4"},palette.text);
     }
 
     // Left-side launcher rail.
-    display_fill_round_rect(address,pitch,width,height,18,62,58,height.saturating_sub(150),14,0x0013_2031);
-    display_fill_rect(address,pitch,width,height,18,62,58,3,0x0039_d5ff);
+    display_fill_round_rect(address,pitch,width,height,18,62,58,height.saturating_sub(150),14,palette.surface);
+    display_fill_rect(address,pitch,width,height,18,62,58,3,palette.accent);
     let rail_y = [86u64,146,206,266,326];
-    let rail_colors = [0x0039_d5ff,0x007e_9bb8,0x007e_9bb8,0x007e_9bb8,0x007e_9bb8];
+    let rail_colors = [palette.accent,0x007e_9bb8,0x007e_9bb8,0x007e_9bb8,0x007e_9bb8];
     for i in 0..rail_y.len() {
-        display_fill_rect(address,pitch,width,height,34,rail_y[i],26,26,0x0024_354b);
+        display_fill_rect(address,pitch,width,height,34,rail_y[i],26,26,palette.surface_alt);
         display_draw_text(address,pitch,width,height,42,rail_y[i]+14,match i{0=>"T",1=>"F",2=>"W",3=>"S",_=>"M"},rail_colors[i]);
     }
-    display_draw_text(address,pitch,width,height,28,height.saturating_sub(70),"MENU",0x008b_a3ba);
+    display_draw_text(address,pitch,width,height,28,height.saturating_sub(70),"MENU",palette.muted);
 
     // Welcome window.
     let wx = width/2 - 210;
     let wy = height/2 - 126;
-    display_fill_rect(address,pitch,width,height,wx+5,wy+7,420,252,0x0005_0a12);
-    display_fill_rect(address,pitch,width,height,wx,wy,420,252,0x0018_2639);
-    display_fill_rect(address,pitch,width,height,wx,wy,420,34,0x0022_344b);
-    display_fill_rect(address,pitch,width,height,wx,wy,3,252,0x0039_d5ff);
-    display_draw_text(address,pitch,width,height,wx+18,wy+13,"WELCOME TO SATANX-OS",0x00e6_edf3);
-    display_draw_text(address,pitch,width,height,wx+24,wy+62,"YOUR SYSTEM. YOUR WORKSPACE.",0x0039_d5ff);
-    display_draw_text(address,pitch,width,height,wx+24,wy+96,"A NEW X86-64 OPERATING SYSTEM",0x00d0_dbea);
-    display_draw_text(address,pitch,width,height,wx+24,wy+126,"KERNEL SERVICES ARE ONLINE.",0x00a9_bbd0);
-    display_draw_text(address,pitch,width,height,wx+24,wy+156,"GRAPHICS: SOFTWARE FALLBACK",0x00a9_bbd0);
-    display_draw_text(address,pitch,width,height,wx+24,wy+186,"PRESS T FOR TERMINAL  |  H FOR HOME",0x0039_d5ff);
-    display_fill_rect(address,pitch,width,height,wx+24,wy+218,112,2,0x0039_d5ff);
+    display_fill_rect(address,pitch,width,height,wx+5,wy+7,420,252,palette.shadow);
+    display_fill_rect(address,pitch,width,height,wx,wy,420,252,palette.surface);
+    display_fill_rect(address,pitch,width,height,wx,wy,420,34,palette.titlebar);
+    display_fill_rect(address,pitch,width,height,wx,wy,3,252,palette.accent);
+    display_draw_text(address,pitch,width,height,wx+18,wy+13,"WELCOME TO SATANX-OS",palette.text);
+    display_draw_text(address,pitch,width,height,wx+24,wy+62,"YOUR SYSTEM. YOUR WORKSPACE.",palette.accent);
+    display_draw_text(address,pitch,width,height,wx+24,wy+96,"A NEW X86-64 OPERATING SYSTEM",palette.text);
+    display_draw_text(address,pitch,width,height,wx+24,wy+126,"KERNEL SERVICES ARE ONLINE.",palette.muted);
+    display_draw_text(address,pitch,width,height,wx+24,wy+156,"GRAPHICS: SOFTWARE FALLBACK",palette.muted);
+    display_draw_text(address,pitch,width,height,wx+24,wy+186,"PRESS T FOR TERMINAL  |  H FOR HOME",palette.accent);
+    display_fill_rect(address,pitch,width,height,wx+24,wy+218,112,2,palette.accent);
 
     // Bottom translucent-style dock and status area.
     let dock_w = 310u64;
     let dock_x = width/2-dock_w/2;
-    display_fill_round_rect(address,pitch,width,height,dock_x,height-66,dock_w,48,16,0x0020_3045);
+    display_fill_round_rect(address,pitch,width,height,dock_x,height-66,dock_w,48,16,palette.dock);
     for i in 0..5u64 {
         let x=dock_x+18+i*58;
-        display_fill_rect(address,pitch,width,height,x,height-54,30,26,0x002d_435c);
+        display_fill_rect(address,pitch,width,height,x,height-54,30,26,palette.surface_alt);
         display_draw_text(address,pitch,width,height,x+10,height-48,match i{0=>"T",1=>"F",2=>"W",3=>"S",_=>"M"},
-            if i==0 {0x0039_d5ff} else {0x0090_a9c2});
+            if i==0 {palette.accent} else {palette.muted});
     }
-    display_fill_rect(address,pitch,width,height,0,height-14,width,14,0x0010_1928);
-    display_draw_text(address,pitch,width,height,18,height-10,"READY",0x0039_d5ff);
-    display_draw_text(address,pitch,width,height,width.saturating_sub(150),height-10,"512M  |  X86_64",0x008b_a3ba);
+    display_fill_rect(address,pitch,width,height,0,height-14,width,14,palette.topbar);
+    display_draw_text(address,pitch,width,height,18,height-10,"READY",palette.accent);
+    display_draw_text(address,pitch,width,height,width.saturating_sub(150),height-10,"512M  |  X86_64",palette.muted);
 }
 
 const POINTER_MASK: [u16; 18] = [
@@ -863,26 +876,27 @@ fn desktop_panel_render(panel:u8) {
     display_draw_text(a,p,w,h,x+24,y+154,"VGPU: SOFTWARE FRAMEBUFFER",0x008b_a3ba);
 }
 fn desktop_render_all(state:&desktop::Desktop) {
-    desktop_render();
+    let palette=state.palette();
+    desktop_render_theme(palette);
     let a=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_ADDRESS))};
     let w=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_WIDTH))};
     let h=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_HEIGHT))};
     let p=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_PITCH))};
     display_draw_text(a,p,w,h,w.saturating_sub(285),13,
-        if state.layout()==desktop::LayoutMode::Tiling{"TILING"}else{"FLOAT"},0x0039_d5ff);
+        if state.layout()==desktop::LayoutMode::Tiling{"TILING"}else{"FLOAT"},palette.accent);
     for i in 0..4u64 {
         let x=w.saturating_sub(220)+i*48;
-        display_fill_rect(a,p,w,h,x,7,34,24,if i==state.workspace() as u64{0x0039_526e}else{0x001b_2a3d});
+        display_fill_rect(a,p,w,h,x,7,34,24,if i==state.workspace() as u64{palette.accent_surface}else{palette.surface});
     }
     for win in state.windows() {
         if !win.visible || win.workspace!=state.workspace(){continue;}
         let r=win.bounds;
-        display_fill_round_rect(a,p,w,h,r.x+6,r.y+8,r.width,r.height,12,0x0003_0710);
-        display_fill_round_rect(a,p,w,h,r.x,r.y,r.width,r.height,12,if win.focused{0x001b_2a3d}else{0x0015_2030});
-        display_fill_round_rect(a,p,w,h,r.x,r.y,r.width,desktop::TITLE_HEIGHT+10,12,if win.focused{0x0028_4058}else{0x001e_2e42});
-        display_fill_rect(a,p,w,h,r.x,r.y+desktop::TITLE_HEIGHT,r.width,8,if win.focused{0x001b_2a3d}else{0x0015_2030});
-        display_fill_rect(a,p,w,h,r.x,r.y,3,r.height,if win.focused{0x0039_d5ff}else{0x004a_6078});
-        display_draw_text(a,p,w,h,r.x+18,r.y+13,win.app.title(),0x00f0_f5fc);
+        display_fill_round_rect(a,p,w,h,r.x+6,r.y+8,r.width,r.height,12,palette.shadow);
+        display_fill_round_rect(a,p,w,h,r.x,r.y,r.width,r.height,12,if win.focused{palette.surface}else{palette.surface});
+        display_fill_round_rect(a,p,w,h,r.x,r.y,r.width,desktop::TITLE_HEIGHT+10,12,if win.focused{palette.titlebar}else{palette.titlebar});
+        display_fill_rect(a,p,w,h,r.x,r.y+desktop::TITLE_HEIGHT,r.width,8,if win.focused{palette.surface}else{palette.surface});
+        display_fill_rect(a,p,w,h,r.x,r.y,3,r.height,if win.focused{palette.accent}else{palette.border});
+        display_draw_text(a,p,w,h,r.x+18,r.y+13,win.app.title(),palette.text);
         display_fill_rect(a,p,w,h,r.x+r.width-92,r.y+10,12,12,0x007e_9bb8);
         display_fill_rect(a,p,w,h,r.x+r.width-66,r.y+10,12,12,0x007e_9bb8);
         display_fill_rect(a,p,w,h,r.x+r.width-38,r.y+8,20,18,0x00b4_4657);
@@ -892,42 +906,46 @@ fn desktop_render_all(state:&desktop::Desktop) {
         display_fill_rect(a,p,w,h,r.x+r.width-18,r.y+r.height-18,3,3,0x008b_a3ba);
         display_fill_rect(a,p,w,h,r.x+r.width-14,r.y+r.height-14,3,3,0x008b_a3ba);
         display_fill_rect(a,p,w,h,r.x+r.width-10,r.y+r.height-10,3,3,0x008b_a3ba);
-        display_draw_text(a,p,w,h,r.x+24,r.y+58,win.app.description(),0x00d0_dbea);
+        display_draw_text(a,p,w,h,r.x+24,r.y+58,win.app.description(),palette.text);
         match win.app {
             desktop::App::Terminal=>{
                 display_fill_rect(a,p,w,h,r.x+18,r.y+92,r.width-36,r.height-112,0x0008_101a);
-                display_draw_text(a,p,w,h,r.x+34,r.y+116,"SATANX KERNEL CONSOLE",0x0039_d5ff);
-                display_draw_text(a,p,w,h,r.x+34,r.y+148,"SERIAL COMMANDS: USE THE CODESPACE TERMINAL",0x00d0_dbea);
+                display_draw_text(a,p,w,h,r.x+34,r.y+116,"SATANX KERNEL CONSOLE",palette.accent);
+                display_draw_text(a,p,w,h,r.x+34,r.y+148,"SERIAL COMMANDS: USE THE CODESPACE TERMINAL",palette.text);
                 display_draw_text(a,p,w,h,r.x+34,r.y+180,"NATIVE GRAPHICAL TTY IS STILL IN DEVELOPMENT",0x008b_a3ba);
             }
             desktop::App::Files=>{
-                display_fill_rect(a,p,w,h,r.x+18,r.y+92,r.width-36,32,0x0023_3449);
-                display_draw_text(a,p,w,h,r.x+30,r.y+104,"/ HOME",0x0039_d5ff);
+                display_fill_rect(a,p,w,h,r.x+18,r.y+92,r.width-36,32,palette.surface_alt);
+                display_draw_text(a,p,w,h,r.x+30,r.y+104,"/ HOME",palette.accent);
                 for row in 0..4u64 {
                     let yy=r.y+148+row*42;
                     display_fill_rect(a,p,w,h,r.x+24,yy,r.width-48,34,if row%2==0{0x001d_2d40}else{0x0019_283a});
-                    display_draw_text(a,p,w,h,r.x+40,yy+12,match row{0=>"HOME",1=>"DOCUMENTS",2=>"DOWNLOADS",_=>"SYSTEM"},0x00d0_dbea);
+                    display_draw_text(a,p,w,h,r.x+40,yy+12,match row{0=>"HOME",1=>"DOCUMENTS",2=>"DOWNLOADS",_=>"SYSTEM"},palette.text);
                 }
             }
             desktop::App::Browser=>{
-                display_fill_rect(a,p,w,h,r.x+18,r.y+92,r.width-36,34,0x0023_3449);
-                display_draw_text(a,p,w,h,r.x+32,r.y+104,"https://start.satanx",0x00d0_dbea);
-                display_draw_text(a,p,w,h,r.x+34,r.y+164,"WELCOME TO SATANX WEB",0x0039_d5ff);
+                display_fill_rect(a,p,w,h,r.x+18,r.y+92,r.width-36,34,palette.surface_alt);
+                display_draw_text(a,p,w,h,r.x+32,r.y+104,"https://start.satanx",palette.text);
+                display_draw_text(a,p,w,h,r.x+34,r.y+164,"WELCOME TO SATANX WEB",palette.accent);
                 display_draw_text(a,p,w,h,r.x+34,r.y+198,"NETWORK STACK AND HTML ENGINE NOT CONNECTED",0x008b_a3ba);
             }
             desktop::App::Settings=>{
                 for row in 0..4u64 {
                     let yy=r.y+100+row*54;
-                    display_fill_rect(a,p,w,h,r.x+24,yy,r.width-48,42,0x0020_3044);
-                    display_draw_text(a,p,w,h,r.x+40,yy+15,match row{0=>"APPEARANCE",1=>"WORKSPACES",2=>"INPUT",_=>"PERFORMANCE"},0x00d0_dbea);
+                    display_fill_rect(a,p,w,h,r.x+24,yy,r.width-48,42,palette.surface_alt);
+                    display_draw_text(a,p,w,h,r.x+40,yy+15,match row{
+                        0=>match state.theme(){desktop::ThemeId::Midnight=>"THEME: MIDNIGHT",desktop::ThemeId::Nord=>"THEME: NORD",desktop::ThemeId::Light=>"THEME: LIGHT"},
+                        1=>"THEME: NORD",2=>"THEME: LIGHT",
+                        _=>if state.layout()==desktop::LayoutMode::Tiling{"LAYOUT: TILING"}else{"LAYOUT: FLOATING"}
+                    },palette.text);
                 }
             }
             desktop::App::Monitor=>{
                 for i in 0..5u64 {
                     let yy=r.y+116+i*46;
-                    display_draw_text(a,p,w,h,r.x+30,yy,match i{0=>"CPU - TELEMETRY PENDING",1=>"MEMORY - ALLOCATOR METRICS",2=>"GPU - SOFTWARE FALLBACK",3=>"DISK - DEVICE DISCOVERY",_=>"NETWORK - DRIVER PENDING"},0x00d0_dbea);
+                    display_draw_text(a,p,w,h,r.x+30,yy,match i{0=>"CPU - TELEMETRY PENDING",1=>"MEMORY - ALLOCATOR METRICS",2=>"GPU - SOFTWARE FALLBACK",3=>"DISK - DEVICE DISCOVERY",_=>"NETWORK - DRIVER PENDING"},palette.text);
                     display_fill_rect(a,p,w,h,r.x+390,yy-2,220,12,0x002d_435c);
-                    display_fill_rect(a,p,w,h,r.x+390,yy-2,if i==2{34}else{4},12,0x0039_d5ff);
+                    display_fill_rect(a,p,w,h,r.x+390,yy-2,if i==2{34}else{4},12,palette.accent);
                 }
             }
         }
@@ -936,19 +954,19 @@ fn desktop_render_all(state:&desktop::Desktop) {
     let mut task_x=w/2-220;
     for win in state.windows() {
         if win.workspace!=state.workspace(){continue;}
-        display_fill_rect(a,p,w,h,task_x,h-20,44,3,if win.visible{0x0039_d5ff}else{0x004a_6078});
+        display_fill_rect(a,p,w,h,task_x,h-20,44,3,if win.visible{palette.accent}else{palette.border});
         task_x=task_x.saturating_add(48);
     }
     if state.launcher_open() {
         let py=h.saturating_sub(330);
-        display_fill_round_rect(a,p,w,h,24,py+6,300,310,14,0x0003_0710);
-        display_fill_round_rect(a,p,w,h,18,py,300,310,14,0x0018_2639);
-        display_fill_rect(a,p,w,h,18,py,300,38,0x0028_4058);
-        display_draw_text(a,p,w,h,34,py+14,"APPLICATIONS",0x0039_d5ff);
+        display_fill_round_rect(a,p,w,h,24,py+6,300,310,14,palette.shadow);
+        display_fill_round_rect(a,p,w,h,18,py,300,310,14,palette.surface);
+        display_fill_rect(a,p,w,h,18,py,300,38,palette.titlebar);
+        display_draw_text(a,p,w,h,34,py+14,"APPLICATIONS",palette.accent);
         let labels=["TERMINAL","FILES","WEB BROWSER","SETTINGS","SYSTEM MONITOR"];
         for i in 0..5u64 {
-            display_fill_rect(a,p,w,h,30,py+48+i*50,276,44,0x0020_3044);
-            display_draw_text(a,p,w,h,48,py+65+i*50,labels[i as usize],0x00e6_edf3);
+            display_fill_rect(a,p,w,h,30,py+48+i*50,276,44,palette.surface_alt);
+            display_draw_text(a,p,w,h,48,py+65+i*50,labels[i as usize],palette.text);
         }
     }
     present_framebuffer();
