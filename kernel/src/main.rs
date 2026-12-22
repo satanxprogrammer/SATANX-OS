@@ -22,6 +22,13 @@ const LIMINE_COMMON_MAGIC_0: u64 = 0xc7b1_dd30_df4c_8b88;
 const LIMINE_COMMON_MAGIC_1: u64 = 0x0a82_e883_a194_f07b;
 const LINE_CAPACITY: usize = 128;
 
+static mut DISPLAY_ADDRESS: *mut u8 = core::ptr::null_mut();
+static mut DISPLAY_WIDTH: u64 = 0;
+static mut DISPLAY_HEIGHT: u64 = 0;
+static mut DISPLAY_PITCH: u64 = 0;
+static mut DISPLAY_CURSOR_X: u64 = 32;
+static mut DISPLAY_CURSOR_Y: u64 = 136;
+
 static FRAME_ALLOCATOR: sync::IrqSpinLock<memory::FrameAllocator> = sync::IrqSpinLock::new(memory::FrameAllocator::new());
 static mut HHDM_OFFSET: u64 = 0;
 
@@ -152,14 +159,147 @@ fn serial_init() {
         outb(COM1 + 4, 0x0B);
     }
 }
+fn display_fill_rect(
+    address: *mut u8, pitch: u64, width: u64, height: u64,
+    x: u64, y: u64, rect_width: u64, rect_height: u64, color: u32,
+) {
+    if address.is_null() { return; }
+    let x0 = x.min(width);
+    let y0 = y.min(height);
+    let x1 = x.saturating_add(rect_width).min(width);
+    let y1 = y.saturating_add(rect_height).min(height);
+    if x0 >= x1 || y0 >= y1 { return; }
+    for py in y0..y1 {
+        for px in x0..x1 {
+            let offset = py.saturating_mul(pitch).saturating_add(px.saturating_mul(4));
+            unsafe { write_volatile(address.add(offset as usize).cast::<u32>(), color); }
+        }
+    }
+}
+
+fn display_glyph(ch: u8) -> [u8; 7] {
+    match ch.to_ascii_uppercase() {
+        b'A' => [14,17,17,31,17,17,17], b'B' => [30,17,17,30,17,17,30],
+        b'C' => [14,17,16,16,16,17,14], b'D' => [30,17,17,17,17,17,30],
+        b'E' => [31,16,16,30,16,16,31], b'F' => [31,16,16,30,16,16,16],
+        b'G' => [14,17,16,23,17,17,15], b'H' => [17,17,17,31,17,17,17],
+        b'I' => [14,4,4,4,4,4,14], b'J' => [7,2,2,2,18,18,12],
+        b'K' => [17,18,20,24,20,18,17], b'L' => [16,16,16,16,16,16,31],
+        b'M' => [17,27,21,21,17,17,17], b'N' => [17,25,21,19,17,17,17],
+        b'O' => [14,17,17,17,17,17,14], b'P' => [30,17,17,30,16,16,16],
+        b'Q' => [14,17,17,17,21,18,13], b'R' => [30,17,17,30,20,18,17],
+        b'S' => [15,16,16,14,1,1,30], b'T' => [31,4,4,4,4,4,4],
+        b'U' => [17,17,17,17,17,17,14], b'V' => [17,17,17,17,17,10,4],
+        b'W' => [17,17,17,21,21,21,10], b'X' => [17,17,10,4,10,17,17],
+        b'Y' => [17,17,10,4,4,4,4], b'Z' => [31,1,2,4,8,16,31],
+        b'0' => [14,17,19,21,25,17,14], b'1' => [4,12,4,4,4,4,14],
+        b'2' => [14,17,1,2,4,8,31], b'3' => [30,1,1,14,1,1,30],
+        b'4' => [2,6,10,18,31,2,2], b'5' => [31,16,16,30,1,1,30],
+        b'6' => [14,16,16,30,17,17,14], b'7' => [31,1,2,4,8,8,8],
+        b'8' => [14,17,17,14,17,17,14], b'9' => [14,17,17,15,1,1,14],
+        b'-' => [0,0,0,31,0,0,0], b'_' => [0,0,0,0,0,0,31],
+        b'.' => [0,0,0,0,0,12,12], b':' => [0,12,12,0,12,12,0],
+        b'/' => [1,2,2,4,8,8,16], b'>' => [16,8,4,2,4,8,16],
+        b'<' => [1,2,4,8,4,2,1], b'[' => [14,8,8,8,8,8,14],
+        b']' => [14,2,2,2,2,2,14], b'(' => [2,4,8,8,8,4,2],
+        b')' => [8,4,2,2,2,4,8], b'+' => [0,4,4,31,4,4,0],
+        b'=' => [0,31,0,31,0,0,0], b',' => [0,0,0,0,4,4,8],
+        b'!' => [4,4,4,4,4,0,4], b'?' => [14,17,1,2,4,0,4],
+        b' ' => [0; 7],
+        _ => [31,17,5,9,4,0,4],
+    }
+}
+
+fn display_draw_glyph(address: *mut u8, pitch: u64, width: u64, height: u64,
+                      x: u64, y: u64, ch: u8, color: u32) {
+    const SCALE: u64 = 2;
+    let glyph = display_glyph(ch);
+    for row in 0..7u64 {
+        for col in 0..5u64 {
+            if glyph[row as usize] & (1u8 << (4 - col)) != 0 {
+                display_fill_rect(address, pitch, width, height,
+                    x + col * SCALE, y + row * SCALE, SCALE, SCALE, color);
+            }
+        }
+    }
+}
+
+fn display_draw_text(address: *mut u8, pitch: u64, width: u64, height: u64,
+                     mut x: u64, y: u64, text: &str, color: u32) {
+    for byte in text.bytes() {
+        if x.saturating_add(12) >= width { break; }
+        display_draw_glyph(address, pitch, width, height, x, y, byte, color);
+        x = x.saturating_add(14);
+    }
+}
+
+fn display_console_clear() {
+    let address = unsafe { read_volatile(core::ptr::addr_of!(DISPLAY_ADDRESS)) };
+    let width = unsafe { read_volatile(core::ptr::addr_of!(DISPLAY_WIDTH)) };
+    let height = unsafe { read_volatile(core::ptr::addr_of!(DISPLAY_HEIGHT)) };
+    let pitch = unsafe { read_volatile(core::ptr::addr_of!(DISPLAY_PITCH)) };
+    if address.is_null() { return; }
+    display_fill_rect(address, pitch, width, height, 0, 4, width, height.saturating_sub(4), 0x0010_1420);
+    display_fill_rect(address, pitch, width, height, 0, 4, width, 64, 0x0018_2434);
+    display_draw_text(address, pitch, width, height, 32, 22, "SATANX-OS", 0x0039_d5ff);
+    display_draw_text(address, pitch, width, height, 32, 44, "DEVELOPMENT KERNEL 0.1.0", 0x00b8_c7d9);
+    display_fill_rect(address, pitch, width, height, 24, 82, width.saturating_sub(48), 1, 0x0030_465e);
+    display_draw_text(address, pitch, width, height, 32, 104, "SYSTEM CONSOLE", 0x0039_d5ff);
+    unsafe {
+        write_volatile(core::ptr::addr_of_mut!(DISPLAY_CURSOR_X), 32);
+        write_volatile(core::ptr::addr_of_mut!(DISPLAY_CURSOR_Y), 136);
+    }
+}
+
+fn display_console_byte(byte: u8) {
+    let address = unsafe { read_volatile(core::ptr::addr_of!(DISPLAY_ADDRESS)) };
+    if address.is_null() { return; }
+    let width = unsafe { read_volatile(core::ptr::addr_of!(DISPLAY_WIDTH)) };
+    let height = unsafe { read_volatile(core::ptr::addr_of!(DISPLAY_HEIGHT)) };
+    let pitch = unsafe { read_volatile(core::ptr::addr_of!(DISPLAY_PITCH)) };
+    let mut x = unsafe { read_volatile(core::ptr::addr_of!(DISPLAY_CURSOR_X)) };
+    let mut y = unsafe { read_volatile(core::ptr::addr_of!(DISPLAY_CURSOR_Y)) };
+    if byte == b'\r' { return; }
+    if byte == b'\n' {
+        x = 32;
+        y = y.saturating_add(20);
+    } else if byte == 8 || byte == 127 {
+        if x > 32 {
+            x = x.saturating_sub(14);
+            display_fill_rect(address, pitch, width, height, x, y, 14, 18, 0x0010_1420);
+        }
+    } else if (0x20..=0x7e).contains(&byte) {
+        if x.saturating_add(12) >= width {
+            x = 32;
+            y = y.saturating_add(20);
+        }
+        display_fill_rect(address, pitch, width, height, x, y, 12, 18, 0x0010_1420);
+        display_draw_glyph(address, pitch, width, height, x, y, byte, 0x00e6_edf3);
+        x = x.saturating_add(14);
+    } else {
+        return;
+    }
+    if y.saturating_add(18) >= height {
+        display_fill_rect(address, pitch, width, height, 16, 128,
+            width.saturating_sub(32), height.saturating_sub(132), 0x0010_1420);
+        y = 136;
+        x = 32;
+    }
+    unsafe {
+        write_volatile(core::ptr::addr_of_mut!(DISPLAY_CURSOR_X), x);
+        write_volatile(core::ptr::addr_of_mut!(DISPLAY_CURSOR_Y), y);
+    }
+}
+
 fn serial_write_byte(byte: u8) {
     for _ in 0..1_000_000 {
         if unsafe { inb(COM1 + 5) } & 0x20 != 0 {
             unsafe { outb(COM1, byte) };
-            return;
+            break;
         }
         core::hint::spin_loop();
     }
+    display_console_byte(byte);
 }
 pub(crate) fn serial_write(message: &str) {
     for byte in message.bytes() {
@@ -466,12 +606,25 @@ fn initialize_framebuffer_splash() {
     }
     for y in 0..fb.height {
         for x in 0..fb.width {
-            let color: u32 = if y < 5 { 0x0039_d5ff } else { 0x0010_1420 };
+            let color: u32 = if y < 4 { 0x0039_d5ff } else { 0x0010_1420 };
             let offset = y.saturating_mul(fb.pitch).saturating_add(x.saturating_mul(4));
             unsafe { write_volatile(fb.address.add(offset as usize).cast::<u32>(), color); }
         }
     }
-    serial_write("Framebuffer initialized: ");
+    unsafe {
+        write_volatile(core::ptr::addr_of_mut!(DISPLAY_ADDRESS), fb.address);
+        write_volatile(core::ptr::addr_of_mut!(DISPLAY_WIDTH), fb.width);
+        write_volatile(core::ptr::addr_of_mut!(DISPLAY_HEIGHT), fb.height);
+        write_volatile(core::ptr::addr_of_mut!(DISPLAY_PITCH), fb.pitch);
+        write_volatile(core::ptr::addr_of_mut!(DISPLAY_CURSOR_X), 32);
+        write_volatile(core::ptr::addr_of_mut!(DISPLAY_CURSOR_Y), 136);
+    }
+    display_fill_rect(fb.address, fb.pitch, fb.width, fb.height, 0, 4, fb.width, 64, 0x0018_2434);
+    display_draw_text(fb.address, fb.pitch, fb.width, fb.height, 32, 22, "SATANX-OS", 0x0039_d5ff);
+    display_draw_text(fb.address, fb.pitch, fb.width, fb.height, 32, 44, "DEVELOPMENT KERNEL 0.1.0", 0x00b8_c7d9);
+    display_fill_rect(fb.address, fb.pitch, fb.width, fb.height, 24, 82, fb.width.saturating_sub(48), 1, 0x0030_465e);
+    display_draw_text(fb.address, fb.pitch, fb.width, fb.height, 32, 104, "SYSTEM CONSOLE", 0x0039_d5ff);
+    serial_write("Framebuffer console initialized: ");
     serial_write_u64(fb.width);
     serial_write("x");
     serial_write_u64(fb.height);
@@ -525,7 +678,7 @@ fn execute_command(line: &str, cwd: &mut [u8; 96], cwd_len: &mut usize) {
     let current = core::str::from_utf8(&cwd[..*cwd_len]).unwrap_or("/");
     match name {
         "help" | "?" => print_help(),
-        "clear" => serial_write("\x1b[2J\x1b[H"),
+        "clear" => display_console_clear(),
         "echo" => { serial_write(argument); serial_write("\n"); }
         "uname" => serial_write("SATANX-OS x86_64 freestanding-kernel\n"),
         "version" => serial_write("SATANX-OS 0.1.0 (development)\n"),
