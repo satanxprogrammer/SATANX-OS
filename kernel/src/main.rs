@@ -14,6 +14,7 @@ const LIMINE_COMMON_MAGIC_1: u64 = 0x0a82_e883_a194_f07b;
 const LINE_CAPACITY: usize = 128;
 
 static mut FRAME_ALLOCATOR: memory::FrameAllocator = memory::FrameAllocator::new();
+static mut HHDM_OFFSET: u64 = 0;
 
 #[repr(C)]
 struct FramebufferResponse {
@@ -253,6 +254,30 @@ fn report_memory_map() {
     serial_write("\n");
 }
 
+fn initialize_hhdm() {
+    let response_ptr = unsafe { read_volatile(addr_of!(HHDM_REQUEST.response)) };
+    if response_ptr.is_null() {
+        serial_write("HHDM: unavailable\\n");
+        return;
+    }
+    let response = unsafe { &*response_ptr };
+    unsafe { core::ptr::addr_of_mut!(HHDM_OFFSET).write_volatile(response.offset); }
+    serial_write("HHDM: active at virtual offset ");
+    serial_write_hex(response.offset);
+    serial_write("\\n");
+}
+
+fn report_hhdm() {
+    let offset = unsafe { core::ptr::addr_of!(HHDM_OFFSET).read_volatile() };
+    if offset == 0 {
+        serial_write("HHDM: unavailable\\n");
+    } else {
+        serial_write("HHDM virtual offset: ");
+        serial_write_hex(offset);
+        serial_write("\\n");
+    }
+}
+
 fn initialize_physical_allocator() {
     const MAX_MEMORY_MAP_ENTRIES: u64 = 4096;
     let response_ptr = unsafe { read_volatile(addr_of!(MEMORY_MAP_REQUEST.response)) };
@@ -395,6 +420,7 @@ fn execute_command(line: &str, cwd: &mut [u8; 96], cwd_len: &mut usize) {
         "mem" => report_memory_map(),
         "frames" => print_frame_allocator_stats(),
         "palloc" => allocate_physical_frame_command(),
+        "hhdm" => report_hhdm(),
         "pwd" => { serial_write(current); serial_write("\n"); }
         "cd" => {
             let mut path = [0u8; 96];
