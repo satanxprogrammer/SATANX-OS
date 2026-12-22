@@ -703,7 +703,8 @@ mod tests {
         assert_eq!(d.hovered(),Some(HoverTarget::WindowMaximize(App::Terminal)));
         assert_eq!(d.pointer_down(r.x+r.width-60,r.y+16),DesktopAction::Redraw);
         assert!(d.windows()[0].maximized);
-        assert_eq!(d.pointer_down(r.x+r.width-60,r.y+16),DesktopAction::Redraw);
+        let maximized=d.windows()[0].bounds;
+        assert_eq!(d.pointer_down(maximized.x+maximized.width-60,maximized.y+16),DesktopAction::Redraw);
         assert!(!d.windows()[0].maximized);
         assert_eq!(d.windows()[0].bounds,original);
     }
