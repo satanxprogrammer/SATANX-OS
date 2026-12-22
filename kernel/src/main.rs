@@ -48,6 +48,19 @@ struct FramebufferRequest {
 }
 unsafe impl Sync for FramebufferRequest {}
 #[repr(C)]
+struct HhdmResponse {
+    revision: u64,
+    offset: u64,
+}
+#[repr(C)]
+struct HhdmRequest {
+    id: [u64; 4],
+    revision: u64,
+    response: *mut HhdmResponse,
+}
+unsafe impl Sync for HhdmRequest {}
+
+#[repr(C)]
 struct MemoryMapEntry {
     base: u64,
     length: u64,
@@ -77,6 +90,13 @@ static LIMINE_REQUESTS_START: [u64; 4] = [
 #[unsafe(link_section = ".limine_requests")]
 static mut FRAMEBUFFER_REQUEST: FramebufferRequest = FramebufferRequest {
     id: [LIMINE_COMMON_MAGIC_0, LIMINE_COMMON_MAGIC_1, 0x9d58_27dc_d881_dd75, 0xa314_8604_f6fa_b11b],
+    revision: 0,
+    response: core::ptr::null_mut(),
+};
+#[used]
+#[unsafe(link_section = ".limine_requests")]
+static mut HHDM_REQUEST: HhdmRequest = HhdmRequest {
+    id: [LIMINE_COMMON_MAGIC_0, LIMINE_COMMON_MAGIC_1, 0x48dc_f1cb_8ad2_b852, 0x6398_4e95_9a98_244b],
     revision: 0,
     response: core::ptr::null_mut(),
 };
@@ -257,24 +277,24 @@ fn report_memory_map() {
 fn initialize_hhdm() {
     let response_ptr = unsafe { read_volatile(addr_of!(HHDM_REQUEST.response)) };
     if response_ptr.is_null() {
-        serial_write("HHDM: unavailable\\n");
+        serial_write("HHDM: unavailable\n");
         return;
     }
     let response = unsafe { &*response_ptr };
     unsafe { core::ptr::addr_of_mut!(HHDM_OFFSET).write_volatile(response.offset); }
     serial_write("HHDM: active at virtual offset ");
     serial_write_hex(response.offset);
-    serial_write("\\n");
+    serial_write("\n");
 }
 
 fn report_hhdm() {
     let offset = unsafe { core::ptr::addr_of!(HHDM_OFFSET).read_volatile() };
     if offset == 0 {
-        serial_write("HHDM: unavailable\\n");
+        serial_write("HHDM: unavailable\n");
     } else {
         serial_write("HHDM virtual offset: ");
         serial_write_hex(offset);
-        serial_write("\\n");
+        serial_write("\n");
     }
 }
 
@@ -282,7 +302,7 @@ fn initialize_physical_allocator() {
     const MAX_MEMORY_MAP_ENTRIES: u64 = 4096;
     let response_ptr = unsafe { read_volatile(addr_of!(MEMORY_MAP_REQUEST.response)) };
     if response_ptr.is_null() {
-        serial_write("Physical allocator: memory map unavailable\\n");
+        serial_write("Physical allocator: memory map unavailable\n");
         return;
     }
     let response = unsafe { &*response_ptr };
@@ -290,7 +310,7 @@ fn initialize_physical_allocator() {
         || response.entry_count > MAX_MEMORY_MAP_ENTRIES
         || response.entries.is_null()
     {
-        serial_write("Physical allocator: invalid memory map\\n");
+        serial_write("Physical allocator: invalid memory map\n");
         return;
     }
 
@@ -316,11 +336,11 @@ fn initialize_physical_allocator() {
     serial_write_u64(regions as u64);
     serial_write(" free-frames=");
     serial_write_u64(frames);
-    serial_write(" frame-size=4096 bytes\\n");
+    serial_write(" frame-size=4096 bytes\n");
     if rejected != 0 {
         serial_write("Physical allocator: rejected regions=");
         serial_write_u64(rejected);
-        serial_write("\\n");
+        serial_write("\n");
     }
 }
 
@@ -334,7 +354,7 @@ fn print_frame_allocator_stats() {
     serial_write_u64(frames);
     serial_write(" available-MiB=");
     serial_write_u64(frames.saturating_mul(memory::FRAME_SIZE) / (1024 * 1024));
-    serial_write("\\n");
+    serial_write("\n");
 }
 
 fn allocate_physical_frame_command() {
@@ -343,9 +363,9 @@ fn allocate_physical_frame_command() {
         Some(address) => {
             serial_write("Allocated physical frame at ");
             serial_write_hex(address);
-            serial_write(" (not mapped or dereferenced)\\n");
+            serial_write(" (not mapped or dereferenced)\n");
         }
-        None => serial_write("No physical frames available\\n"),
+        None => serial_write("No physical frames available\n"),
     }
 }
 
@@ -549,6 +569,7 @@ pub extern "C" fn _start() -> ! {
     serial_write("\nSATANX-OS: Limine handoff reached\n");
     serial_write("Bootstrap: freestanding x86-64 kernel\n");
     report_memory_map();
+    initialize_hhdm();
     initialize_physical_allocator();
     initialize_framebuffer_splash();
     serial_write("SATANX-OS: early boot services initialized\n");
