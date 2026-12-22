@@ -90,7 +90,7 @@ pub enum DesktopAction { None, Redraw, Launch(App), WorkspaceChanged(u8) }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub enum HoverTarget {
     LauncherButton,LauncherSearch,Dock(App),Workspace(u8),LauncherItem(App),
-    Window(App),WindowMinimize(App),WindowMaximize(App),WindowClose(App),ContextMenuItem(u8),QuickSettingsItem(u8),
+    Window(App),WindowMinimize(App),WindowMaximize(App),WindowClose(App),Taskbar(App),ContextMenuItem(u8),QuickSettingsItem(u8),
 }
 
 pub struct Desktop {
@@ -281,6 +281,14 @@ impl Desktop {
                 return Some(HoverTarget::LauncherItem(apps[row]));
             }
             return None;
+        }
+        if y>=sh.saturating_sub(26) {
+            let mut task_x=sw/2-220;
+            for win in self.windows[..self.count].iter() {
+                if win.workspace!=self.workspace{continue;}
+                if x>=task_x&&x<task_x+44{return Some(HoverTarget::Taskbar(win.app));}
+                task_x=task_x.saturating_add(48);
+            }
         }
         if y>=sh.saturating_sub(62) {
             if x<100{return Some(HoverTarget::LauncherButton);}
@@ -474,6 +482,16 @@ impl Desktop {
                 return self.open(app);
             }
             return self.close_launcher();
+        }
+        if y>=sh.saturating_sub(26) {
+            let mut task_x=sw/2-220;
+            for win in self.windows[..self.count].iter() {
+                if win.workspace!=self.workspace{continue;}
+                if x>=task_x&&x<task_x+44 {
+                    return self.open(win.app);
+                }
+                task_x=task_x.saturating_add(48);
+            }
         }
         if y>=sh.saturating_sub(62) {
             if x<100 { self.launcher_open=true; return DesktopAction::Redraw; }
@@ -718,6 +736,30 @@ mod tests {
         assert_eq!(d.pointer_down(r.x+r.width-28,r.y+16),DesktopAction::Redraw);
         assert_eq!(d.windows().len(),1);
         assert_eq!(d.windows()[0].app,App::Terminal);
+    }
+
+    #[test] fn taskbar_hover_identifies_minimized_window() {
+        let mut d=Desktop::new(1280,800);
+        d.open(App::Terminal);
+        d.minimize_focused();
+        assert_eq!(d.pointer_move(1280/2-220+10,780),DesktopAction::Redraw);
+        assert_eq!(d.hovered(),Some(HoverTarget::Taskbar(App::Terminal)));
+    }
+    #[test] fn taskbar_click_restores_minimized_window() {
+        let mut d=Desktop::new(1280,800);
+        d.open(App::Terminal);
+        d.minimize_focused();
+        assert_eq!(d.pointer_down(1280/2-220+10,780),DesktopAction::Redraw);
+        assert!(d.windows()[0].visible);
+        assert_eq!(d.focused_index(),Some(0));
+    }
+    #[test] fn taskbar_click_focuses_existing_visible_window() {
+        let mut d=Desktop::new(1280,800);
+        d.open(App::Terminal);
+        d.open(App::Files);
+        assert_eq!(d.pointer_down(1280/2-220+10,780),DesktopAction::Redraw);
+        assert_eq!(d.focused_index(),Some(1));
+        assert_eq!(d.windows()[1].app,App::Terminal);
     }
     #[test] fn opens_and_focuses_windows() {
         let mut d=Desktop::new(1280,800);
