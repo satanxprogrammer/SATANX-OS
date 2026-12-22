@@ -61,7 +61,7 @@ echo "VM: QEMU / x86-64 / 512 MiB RAM / 1 vCPU / TCG"
 echo "VNC: 127.0.0.1:$VNC_PORT (proxied through noVNC on port $HTTP_PORT)"
 echo
 echo "In the Codespaces Ports tab, forward port $HTTP_PORT and keep it Private."
-echo "Then open: https://<your-codespace>-\$HTTP_PORT.app.github.dev/vnc.html?autoconnect=true&resize=scale&path=websockify"
+echo "Then open: https://<your-codespace>-$HTTP_PORT.app.github.dev/vnc.html?autoconnect=true&resize=scale&path=websockify"
 echo
 echo "The terminal below is the VM's COM1 serial console. Type shell commands here."
 echo "Press Ctrl+C here to stop the VM."
