@@ -751,6 +751,13 @@ fn desktop_render_theme(palette:desktop::Palette) {
     display_fill_rect(address,pitch,width,height,0,37,width,1,palette.border);
     display_draw_text(address,pitch,width,height,18,13,"SATANX",palette.accent);
     display_draw_text(address,pitch,width,height,116,13,"WORKSPACE",palette.muted);
+    let uptime=timer::ticks()/timer::TICK_HZ;
+    let minutes=(uptime/60)%100;let seconds=uptime%60;
+    let mut clock=*b"UP 00:00";
+    clock[3]=b'0'+(minutes/10) as u8;clock[4]=b'0'+(minutes%10) as u8;
+    clock[6]=b'0'+(seconds/10) as u8;clock[7]=b'0'+(seconds%10) as u8;
+    let clock_text=core::str::from_utf8(&clock).unwrap_or("UP --:--");
+    display_draw_text(address,pitch,width,height,width.saturating_sub(600),13,clock_text,palette.muted);
     display_draw_text(address,pitch,width,height,width.saturating_sub(440),13,"VGPU: SW",palette.muted);
     for i in 0..4u64 {
         let x=width.saturating_sub(220)+i*48;
