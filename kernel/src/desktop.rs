@@ -151,7 +151,11 @@ impl Desktop {
     }
     pub fn open_context_menu(&mut self,x:u64,y:u64)->DesktopAction {
         let (sw,sh)=self.screen;
+        // Desktop popovers are mutually exclusive: a context menu must
+        // not remain hidden behind the quick-settings hit-test layer.
         self.launcher_open=false;
+        self.launcher_query_len=0;
+        self.quick_settings=false;
         self.context_menu=Some((x.min(sw.saturating_sub(216)),y.min(sh.saturating_sub(260))));
         DesktopAction::Redraw
     }
@@ -603,6 +607,26 @@ mod tests {
         assert_eq!(d.pointer_down(320,240+38+8),DesktopAction::Launch(App::Terminal));
         assert_eq!(d.context_menu(),None);
         assert_eq!(d.windows()[0].app,App::Terminal);
+    }
+    #[test] fn opening_context_menu_dismisses_quick_settings() {
+        let mut d=Desktop::new(1280,800);
+        d.toggle_quick_settings();
+        assert!(d.quick_settings_open());
+        assert_eq!(d.open_context_menu(300,240),DesktopAction::Redraw);
+        assert!(!d.quick_settings_open());
+        assert_eq!(d.context_menu(),Some((300,240)));
+        assert_eq!(d.pointer_move(320,240+38+8),DesktopAction::Redraw);
+        assert_eq!(d.hovered(),Some(HoverTarget::ContextMenuItem(0)));
+    }
+    #[test] fn opening_context_menu_dismisses_launcher_and_clears_search() {
+        let mut d=Desktop::new(1280,800);
+        d.key(b'l');
+        d.launcher_key(b'f');
+        assert_eq!(d.launcher_query(),"f");
+        d.open_context_menu(300,240);
+        assert!(!d.launcher_open());
+        assert_eq!(d.launcher_query(),"");
+        assert_eq!(d.context_menu(),Some((300,240)));
     }
     #[test] fn context_menu_clamps_to_screen_and_toggles_layout() {
         let mut d=Desktop::new(640,480);
