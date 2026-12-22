@@ -24,6 +24,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y xorriso qemu-system-x86 ovmf parted dosfstools
 
+      - name: Test physical frame allocator
+        run: |
+          rustc --edition=2024 --test kernel/src/memory.rs -o /tmp/satanx-memory-tests
+          /tmp/satanx-memory-tests
+
       - name: Build freestanding kernel
         run: cargo build --release -p satanx-kernel --target x86_64-unknown-none
 
