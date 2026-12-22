@@ -1185,7 +1185,7 @@ fn desktop_render_all(state:&desktop::Desktop) {
         if running {
             let slot=app as u8 as u64-1;
             let dock_x=w/2-190;
-            display_fill_round_rect(a,p,w,h,dock_x+24+slot*66,h-21,18,3,2,
+            display_fill_round_rect(a,p,w,h,dock_x+36+slot*66,h-21,18,3,2,
                 if state.focused_index().is_some_and(|index|state.windows()[index].app==app){palette.accent}else{palette.muted});
         }
     }
