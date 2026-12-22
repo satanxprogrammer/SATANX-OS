@@ -159,10 +159,18 @@ jobs:
             ovmf_code="$(find /usr/share -name 'OVMF_CODE.fd' -print -quit)"
           fi
           test -n "$ovmf_code"
+          ovmf_vars="${ovmf_code%OVMF_CODE_4M.fd}OVMF_VARS_4M.fd"
+          if [ ! -f "$ovmf_vars" ]; then
+            ovmf_vars="${ovmf_code%OVMF_CODE.fd}OVMF_VARS.fd"
+          fi
+          test -f "$ovmf_vars"
+          cp "$ovmf_vars" ovmf-vars.fd
           echo "Using OVMF firmware: $ovmf_code"
+          echo "Using OVMF variables: $ovmf_vars"
           printf 'uname\r\nmem\r\n' | timeout 10s qemu-system-x86_64 \
             -machine q35 -cpu max -m 512M -smp 2 \
             -drive if=pflash,unit=0,format=raw,file="$ovmf_code",readonly=on \
+            -drive if=pflash,unit=1,format=raw,file=ovmf-vars.fd \
             -device ich9-ahci,id=sata \
             -drive if=none,id=uefi_disk,format=raw,file=satanx-uefi.img \
             -device ide-hd,drive=uefi_disk,bus=sata.0,bootindex=1 \
