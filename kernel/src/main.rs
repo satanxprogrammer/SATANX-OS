@@ -1099,7 +1099,24 @@ fn desktop_render_all(state:&desktop::Desktop) {
         if state.layout()==desktop::LayoutMode::Tiling{"TILING"}else{"FLOAT"},palette.accent);
     for i in 0..4u64 {
         let x=w.saturating_sub(220)+i*48;
-        display_fill_rect(a,p,w,h,x,7,34,24,if i==state.workspace() as u64{palette.accent_surface}else{palette.surface});
+        let hot=matches!(state.hovered(),Some(desktop::HoverTarget::Workspace(ws)) if ws as u64==i);
+        display_fill_round_rect(a,p,w,h,x,7,34,24,5,if i==state.workspace() as u64||hot{palette.accent_surface}else{palette.surface});
+    }
+    match state.hovered() {
+        Some(desktop::HoverTarget::LauncherButton)=>{
+            display_fill_round_rect(a,p,w,h,18,h.saturating_sub(68),58,46,12,palette.accent_surface);
+        }
+        Some(desktop::HoverTarget::Dock(app))=>{
+            let slot=app as u8 as u64-1;
+            let dock_x=w/2-155;
+            display_fill_round_rect(a,p,w,h,dock_x+18+slot*58,h-56,30,28,7,palette.accent_surface);
+        }
+        Some(desktop::HoverTarget::LauncherItem(app))=>{
+            let slot=app as u8 as u64-1;
+            let py=h.saturating_sub(330);
+            display_fill_round_rect(a,p,w,h,30,py+48+slot*50,276,44,8,palette.accent_surface);
+        }
+        _=>{}
     }
     for win in state.windows() {
         if !win.visible || win.workspace!=state.workspace(){continue;}
@@ -1110,9 +1127,12 @@ fn desktop_render_all(state:&desktop::Desktop) {
         display_fill_rect(a,p,w,h,r.x,r.y+desktop::TITLE_HEIGHT,r.width,8,if win.focused{palette.surface}else{palette.surface});
         display_fill_rect(a,p,w,h,r.x,r.y,3,r.height,if win.focused{palette.accent}else{palette.border});
         display_draw_text(a,p,w,h,r.x+18,r.y+13,win.app.title(),palette.text);
-        display_fill_rect(a,p,w,h,r.x+r.width-92,r.y+10,12,12,0x007e_9bb8);
-        display_fill_rect(a,p,w,h,r.x+r.width-66,r.y+10,12,12,0x007e_9bb8);
-        display_fill_rect(a,p,w,h,r.x+r.width-38,r.y+8,20,18,0x00b4_4657);
+        let hot_min=state.hovered()==Some(desktop::HoverTarget::WindowMinimize(win.app));
+        let hot_max=state.hovered()==Some(desktop::HoverTarget::WindowMaximize(win.app));
+        let hot_close=state.hovered()==Some(desktop::HoverTarget::WindowClose(win.app));
+        display_fill_round_rect(a,p,w,h,r.x+r.width-96,r.y+7,20,20,5,if hot_min{palette.accent_surface}else{0x007e_9bb8});
+        display_fill_round_rect(a,p,w,h,r.x+r.width-70,r.y+7,20,20,5,if hot_max{palette.accent_surface}else{0x007e_9bb8});
+        display_fill_round_rect(a,p,w,h,r.x+r.width-40,r.y+7,22,20,5,if hot_close{0x00d5_5367}else{0x00b4_4657});
         display_draw_text(a,p,w,h,r.x+r.width-92,r.y+12,"-",0x000b_1220);
         display_draw_text(a,p,w,h,r.x+r.width-66,r.y+12,"+",0x000b_1220);
         display_draw_text(a,p,w,h,r.x+r.width-32,r.y+10,"X",0x00ffffff);
