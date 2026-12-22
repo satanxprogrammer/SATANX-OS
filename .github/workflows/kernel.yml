@@ -153,7 +153,7 @@ jobs:
       - name: Boot Limine UEFI system disk in QEMU/OVMF
         run: |
           set +e
-          ovmf_code="$(find /usr/share -iname 'OVMF_CODE*.fd' -print -quit)"
+          ovmf_code="$(find /usr/share -iname 'OVMF_CODE*.fd' ! -iname '*secboot*' -print -quit)"
           test -n "$ovmf_code"
           echo "Using OVMF firmware: $ovmf_code"
           printf 'uname\r\nmem\r\n' | timeout 10s qemu-system-x86_64 \
