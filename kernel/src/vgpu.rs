@@ -1,0 +1,170 @@
+//! Stable, adapter-independent SATANX VGPU ABI primitives and validator.
+//! No backend in this module claims hardware acceleration.
+pub const ABI_MAJOR:u16=1;
+pub const ABI_MINOR:u16=0;
+pub const MAX_RESOURCES:usize=128;
+pub const MAX_COMMAND_BYTES:usize=64*1024;
+pub const MAX_COMMANDS:usize=1024;
+pub const COMMAND_HEADER_BYTES:usize=16;
+
+#[repr(C)]
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub struct AbiHeader{pub size:u32,pub major:u16,pub minor:u16,pub reserved:u64}
+impl AbiHeader{
+ pub const fn current(size:u32)->Self{Self{size,major:ABI_MAJOR,minor:ABI_MINOR,reserved:0}}
+ pub fn validate(&self,minimum_size:u32)->Result<(),VgpuError>{
+  if self.size<minimum_size{return Err(VgpuError::StructureTooSmall);}
+  if self.major!=ABI_MAJOR{return Err(VgpuError::AbiMismatch);}
+  if self.reserved!=0{return Err(VgpuError::ReservedFieldNonZero);}
+  Ok(())
+ }
+}
+
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+#[repr(u8)]
+pub enum AccelerationClass{Framebuffer=0,Software=1,Virtual3d=2,Hardware=3}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub struct Capabilities{
+ pub abi_major:u16,pub abi_minor:u16,pub acceleration:AccelerationClass,
+ pub max_width:u32,pub max_height:u32,pub max_resources:u32,
+ pub max_command_bytes:u32,pub feature_bits:u64,
+}
+pub const FEATURE_PRESENT:u64=1<<0;
+pub const FEATURE_TIMELINE_FENCE:u64=1<<1;
+pub const FEATURE_TEXTURES:u64=1<<2;
+pub const FEATURE_SHADERS:u64=1<<3;
+pub const FEATURE_VIRGL:u64=1<<4;
+
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub enum ResourceKind{Buffer=1,Texture=2,RenderTarget=3,Shader=4,Pipeline=5}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub struct ResourceHandle(pub u64);
+impl ResourceHandle{
+ fn new(index:usize,generation:u32)->Self{Self(((generation as u64)<<32)|(index as u64+1))}
+ fn parts(self)->Option<(usize,u32)>{let low=self.0 as u32;if low==0{return None;}Some(((low-1) as usize,(self.0>>32) as u32))}
+}
+#[derive(Clone,Copy)]
+struct Resource{generation:u32,kind:ResourceKind,bytes:u64,last_fence:u64,alive:bool}
+impl Resource{const EMPTY:Self=Self{generation:0,kind:ResourceKind::Buffer,bytes:0,last_fence:0,alive:false};}
+
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub enum VgpuError{
+ StructureTooSmall,AbiMismatch,ReservedFieldNonZero,InvalidHandle,StaleHandle,
+ ResourceTableFull,ResourceBudgetExceeded,ResourceBusy,InvalidResourceSize,
+ CommandTooLarge,CommandTruncated,TooManyCommands,UnknownOpcode,
+ InvalidCommandSize,InvalidSequence,UnsupportedFlags,WrongResourceKind,
+ InvalidDrawCount,
+}
+
+pub struct ResourceTable{entries:[Resource;MAX_RESOURCES],budget:u64,used:u64}
+impl ResourceTable{
+ pub const fn new(budget:u64)->Self{Self{entries:[Resource::EMPTY;MAX_RESOURCES],budget,used:0}}
+ pub fn create(&mut self,kind:ResourceKind,bytes:u64)->Result<ResourceHandle,VgpuError>{
+  if bytes==0{return Err(VgpuError::InvalidResourceSize);}
+  let new_used=self.used.checked_add(bytes).ok_or(VgpuError::ResourceBudgetExceeded)?;
+  if new_used>self.budget{return Err(VgpuError::ResourceBudgetExceeded);}
+  let Some((index,entry))=self.entries.iter_mut().enumerate().find(|(_,e)|!e.alive) else{return Err(VgpuError::ResourceTableFull);};
+  let generation=entry.generation.wrapping_add(1).max(1);
+  *entry=Resource{generation,kind,bytes,last_fence:0,alive:true};
+  self.used=new_used;Ok(ResourceHandle::new(index,generation))
+ }
+ fn get_mut(&mut self,handle:ResourceHandle)->Result<&mut Resource,VgpuError>{
+  let (index,generation)=handle.parts().ok_or(VgpuError::InvalidHandle)?;
+  let entry=self.entries.get_mut(index).ok_or(VgpuError::InvalidHandle)?;
+  if !entry.alive||entry.generation!=generation{return Err(VgpuError::StaleHandle);}Ok(entry)
+ }
+ pub fn validate(&self,handle:ResourceHandle,kind:ResourceKind)->Result<(),VgpuError>{
+  let (index,generation)=handle.parts().ok_or(VgpuError::InvalidHandle)?;
+  let e=self.entries.get(index).ok_or(VgpuError::InvalidHandle)?;
+  if !e.alive||e.generation!=generation{return Err(VgpuError::StaleHandle);}
+  if e.kind!=kind{return Err(VgpuError::WrongResourceKind);}Ok(())
+ }
+ pub fn mark_used(&mut self,handle:ResourceHandle,fence:u64)->Result<(),VgpuError>{
+  let e=self.get_mut(handle)?;e.last_fence=e.last_fence.max(fence);Ok(())
+ }
+ pub fn destroy(&mut self,handle:ResourceHandle,completed_fence:u64)->Result<(),VgpuError>{
+  let e=self.get_mut(handle)?;
+  if e.last_fence>completed_fence{return Err(VgpuError::ResourceBusy);}
+  let bytes=e.bytes;e.alive=false;e.bytes=0;e.last_fence=0;
+  self.used=self.used.saturating_sub(bytes);Ok(())
+ }
+ pub fn used_bytes(&self)->u64{self.used}
+ pub fn live_count(&self)->usize{self.entries.iter().filter(|e|e.alive).count()}
+}
+
+pub const OP_NOP:u16=0;
+pub const OP_CLEAR:u16=1;
+pub const OP_DRAW:u16=2;
+pub const OP_PRESENT:u16=3;
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub struct ValidationSummary{pub commands:u32,pub last_sequence:u64}
+fn u16_at(b:&[u8],o:usize)->Option<u16>{Some(u16::from_le_bytes([*b.get(o)?,*b.get(o+1)?]))}
+fn u32_at(b:&[u8],o:usize)->Option<u32>{Some(u32::from_le_bytes([*b.get(o)?,*b.get(o+1)?,*b.get(o+2)?,*b.get(o+3)?]))}
+fn u64_at(b:&[u8],o:usize)->Option<u64>{Some(u64::from_le_bytes([*b.get(o)?,*b.get(o+1)?,*b.get(o+2)?,*b.get(o+3)?,*b.get(o+4)?,*b.get(o+5)?,*b.get(o+6)?,*b.get(o+7)?]))}
+
+/// Validate a complete little-endian command batch before backend execution.
+/// Commands are 8-byte aligned, have monotonically increasing sequence IDs,
+/// and refer only to live generation-checked resources.
+pub fn validate_batch(bytes:&[u8],resources:&ResourceTable,first_sequence:u64)->Result<ValidationSummary,VgpuError>{
+ if bytes.len()>MAX_COMMAND_BYTES{return Err(VgpuError::CommandTooLarge);}
+ let mut offset=0usize;let mut count=0u32;let mut expected=first_sequence;
+ while offset<bytes.len(){
+  if count as usize>=MAX_COMMANDS{return Err(VgpuError::TooManyCommands);}
+  if bytes.len()-offset<COMMAND_HEADER_BYTES{return Err(VgpuError::CommandTruncated);}
+  let opcode=u16_at(bytes,offset).ok_or(VgpuError::CommandTruncated)?;
+  let flags=u16_at(bytes,offset+2).ok_or(VgpuError::CommandTruncated)?;
+  let size=u32_at(bytes,offset+4).ok_or(VgpuError::CommandTruncated)? as usize;
+  let sequence=u64_at(bytes,offset+8).ok_or(VgpuError::CommandTruncated)?;
+  if flags!=0{return Err(VgpuError::UnsupportedFlags);}
+  if sequence!=expected{return Err(VgpuError::InvalidSequence);}
+  if size<COMMAND_HEADER_BYTES||size%8!=0{return Err(VgpuError::InvalidCommandSize);}
+  let end=offset.checked_add(size).ok_or(VgpuError::InvalidCommandSize)?;
+  if end>bytes.len(){return Err(VgpuError::CommandTruncated);}
+  let payload=size-COMMAND_HEADER_BYTES;
+  match opcode{
+   OP_NOP=>if payload!=0{return Err(VgpuError::InvalidCommandSize);},
+   OP_CLEAR=>{
+    if payload!=8{return Err(VgpuError::InvalidCommandSize);}
+    let h=ResourceHandle(u64_at(bytes,offset+16).ok_or(VgpuError::CommandTruncated)?);
+    resources.validate(h,ResourceKind::RenderTarget)?;
+   },
+   OP_DRAW=>{
+    if payload!=24{return Err(VgpuError::InvalidCommandSize);}
+    let pipeline=ResourceHandle(u64_at(bytes,offset+16).ok_or(VgpuError::CommandTruncated)?);
+    let buffer=ResourceHandle(u64_at(bytes,offset+24).ok_or(VgpuError::CommandTruncated)?);
+    let vertices=u32_at(bytes,offset+32).ok_or(VgpuError::CommandTruncated)?;
+    if vertices==0{return Err(VgpuError::InvalidDrawCount);}
+    resources.validate(pipeline,ResourceKind::Pipeline)?;
+    resources.validate(buffer,ResourceKind::Buffer)?;
+   },
+   OP_PRESENT=>{
+    if payload!=8{return Err(VgpuError::InvalidCommandSize);}
+    let h=ResourceHandle(u64_at(bytes,offset+16).ok_or(VgpuError::CommandTruncated)?);
+    resources.validate(h,ResourceKind::RenderTarget)?;
+   },
+   _=>return Err(VgpuError::UnknownOpcode),
+  }
+  offset=end;count+=1;expected=expected.checked_add(1).ok_or(VgpuError::InvalidSequence)?;
+ }
+ Ok(ValidationSummary{commands:count,last_sequence:expected.saturating_sub(1)})
+}
+
+#[cfg(test)]
+mod tests{
+ use super::*;
+ fn command(op:u16,sequence:u64,payload:&[u8])->allocless::Bytes{
+  let size=COMMAND_HEADER_BYTES+payload.len();let mut b=allocless::Bytes::new();
+  b.extend(&op.to_le_bytes());b.extend(&0u16.to_le_bytes());b.extend(&(size as u32).to_le_bytes());b.extend(&sequence.to_le_bytes());b.extend(payload);b
+ }
+ mod allocless{
+  pub struct Bytes{data:[u8;128],len:usize}
+  impl Bytes{pub fn new()->Self{Self{data:[0;128],len:0}}pub fn extend(&mut self,b:&[u8]){let end=self.len+b.len();self.data[self.len..end].copy_from_slice(b);self.len=end;}pub fn as_slice(&self)->&[u8]{&self.data[..self.len]}}
+ }
+ #[test]fn abi_rejects_major_mismatch(){let mut h=AbiHeader::current(16);h.major=2;assert_eq!(h.validate(16),Err(VgpuError::AbiMismatch));}
+ #[test]fn resource_handles_are_generation_checked(){let mut t=ResourceTable::new(1024);let h=t.create(ResourceKind::Buffer,64).unwrap();t.destroy(h,0).unwrap();assert_eq!(t.validate(h,ResourceKind::Buffer),Err(VgpuError::StaleHandle));}
+ #[test]fn resource_lifetime_waits_for_fence(){let mut t=ResourceTable::new(1024);let h=t.create(ResourceKind::Texture,128).unwrap();t.mark_used(h,7).unwrap();assert_eq!(t.destroy(h,6),Err(VgpuError::ResourceBusy));t.destroy(h,7).unwrap();assert_eq!(t.used_bytes(),0);}
+ #[test]fn rejects_budget_overflow(){let mut t=ResourceTable::new(10);assert_eq!(t.create(ResourceKind::Buffer,11),Err(VgpuError::ResourceBudgetExceeded));}
+ #[test]fn validates_nop_batch(){let b=command(OP_NOP,1,&[]);assert_eq!(validate_batch(b.as_slice(),&ResourceTable::new(0),1).unwrap(),ValidationSummary{commands:1,last_sequence:1});}
+ #[test]fn rejects_bad_sequence(){let b=command(OP_NOP,2,&[]);assert_eq!(validate_batch(b.as_slice(),&ResourceTable::new(0),1),Err(VgpuError::InvalidSequence));}
+ #[test]fn rejects_unknown_opcode(){let b=command(99,1,&[]);assert_eq!(validate_batch(b.as_slice(),&ResourceTable::new(0),1),Err(VgpuError::UnknownOpcode));}
+}
