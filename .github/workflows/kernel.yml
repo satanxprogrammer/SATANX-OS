@@ -133,6 +133,8 @@ jobs:
           set -e
           if [ "$qemu_status" -ne 124 ] && [ "$qemu_status" -ne 0 ]; then
             cat qemu-uefi-serial.log
+          echo '--- OVMF debug console ---'
+          cat ovmf-debug.log || true
             exit "$qemu_status"
           fi
           cat qemu-uefi-serial.log
