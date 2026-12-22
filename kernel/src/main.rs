@@ -664,7 +664,12 @@ fn desktop_render() {
     display_fill_rect(address,pitch,width,height,0,37,width,1,0x0030_526b);
     display_draw_text(address,pitch,width,height,18,13,"SATANX",0x0039_d5ff);
     display_draw_text(address,pitch,width,height,116,13,"WORKSPACE",0x00a9_bbd0);
-    display_draw_text(address,pitch,width,height,width.saturating_sub(190),13,"KERNEL 0.1  |  VGPU: SOFTWARE",0x008b_a3ba);
+    display_draw_text(address,pitch,width,height,width.saturating_sub(350),13,"VGPU: SOFTWARE",0x008b_a3ba);
+    for i in 0..4u64 {
+        let x=width.saturating_sub(220)+i*48;
+        display_fill_rect(address,pitch,width,height,x,7,34,24,if i==0{0x0039_526e}else{0x001b_2a3d});
+        display_draw_text(address,pitch,width,height,x+13,15,match i{0=>"1",1=>"2",2=>"3",_=>"4"},0x00e6_edf3);
+    }
 
     // Left-side launcher rail.
     display_fill_rect(address,pitch,width,height,18,62,58,height.saturating_sub(150),0x0013_2031);
@@ -788,7 +793,7 @@ fn desktop_render_all(state:&desktop::Desktop) {
     let h=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_HEIGHT))};
     let p=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_PITCH))};
     for win in state.windows() {
-        if win.workspace!=state.workspace(){continue;}
+        if !win.visible || win.workspace!=state.workspace(){continue;}
         let r=win.bounds;
         display_fill_rect(a,p,w,h,r.x+6,r.y+8,r.width,r.height,0x0003_0710);
         display_fill_rect(a,p,w,h,r.x,r.y,r.width,r.height,if win.focused{0x001b_2a3d}else{0x0015_2030});
@@ -837,6 +842,13 @@ fn desktop_render_all(state:&desktop::Desktop) {
                 }
             }
         }
+    }
+    // Taskbar entries also restore minimized windows.
+    let mut task_x=width/2-220;
+    for win in state.windows() {
+        if win.workspace!=state.workspace(){continue;}
+        display_fill_rect(a,p,w,h,task_x,height-14,44,3,if win.visible{0x0039_d5ff}else{0x004a_6078});
+        task_x=task_x.saturating_add(48);
     }
     if state.launcher_open() {
         let py=h.saturating_sub(330);
