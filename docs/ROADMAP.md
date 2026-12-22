@@ -26,7 +26,7 @@ A checked box means repository code exists; it does not imply the whole operatin
 - [x] x86-64 kernel entry symbol
 - [x] Basic COM1 UART initialization and bounded serial writes
 - [x] Terminal panic path
-- [ ] Build verified in CI
+- [x] Build verified in CI
 - [ ] Boot protocol and bootable image
 
 ## Stage 1 — boot and machine discovery
@@ -35,10 +35,11 @@ A checked box means repository code exists; it does not imply the whole operatin
 - [x] Limine request delimiters retained by the linker script
 - [x] Early memory-map diagnostics over serial
 - [x] Initial framebuffer clear and boot splash accent
-- [ ] Limine bootloader integration and bootable image
-- [ ] Validate bootloader handoff in QEMU
+- [x] Limine bootloader integration and bootable image
+- [x] Validate bootloader handoff in QEMU
 - [ ] Capture and validate all memory-map regions
-- [ ] Reproducible BIOS and UEFI boot images
+- [x] Reproducible hybrid BIOS/UEFI ISO assembly in CI
+- [ ] Boot-test the UEFI path separately
 - [ ] Boot and input/display smoke tests in VMware and VirtualBox
 
 ## Stage 2 — minimum kernel services
