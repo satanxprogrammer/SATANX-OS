@@ -66,7 +66,7 @@ impl FrameAllocator{
 
 #[cfg(test)] mod tests{
  use super::*;
- #[test]fn aligned_allocation_and_exhaustion(){let mut a=FrameAllocator::new();a.add_region(0x1003,FRAME_SIZE*2).unwrap();assert_eq!(a.allocate_frame(),Some(0x2000));assert_eq!(a.allocate_frame(),Some(0x3000));assert_eq!(a.allocate_frame(),None);}
+ #[test]fn aligned_allocation_and_exhaustion(){let mut a=FrameAllocator::new();a.add_region(0x1003,FRAME_SIZE*3).unwrap();assert_eq!(a.allocate_frame(),Some(0x2000));assert_eq!(a.allocate_frame(),Some(0x3000));assert_eq!(a.allocate_frame(),None);}
  #[test]fn released_frame_is_reused(){let mut a=FrameAllocator::new();a.add_region(0x1000,FRAME_SIZE*2).unwrap();let f=a.allocate_frame().unwrap();a.release_frame(f).unwrap();assert_eq!(a.allocate_frame(),Some(f));}
  #[test]fn rejects_unallocated_and_duplicate_release(){let mut a=FrameAllocator::new();a.add_region(0x1000,FRAME_SIZE*2).unwrap();assert_eq!(a.release_frame(0x1000),Err("frame is not currently allocated"));let f=a.allocate_frame().unwrap();a.release_frame(f).unwrap();assert_eq!(a.release_frame(f),Err("frame is not currently allocated"));}
  #[test]fn rejects_stale_release_after_reallocation(){let mut a=FrameAllocator::new();a.add_region(0x1000,FRAME_SIZE).unwrap();let f=a.allocate_frame().unwrap();a.release_frame(f).unwrap();assert_eq!(a.allocate_frame(),Some(f));assert_eq!(a.release_frame(f),Ok(()));assert_eq!(a.release_frame(f),Err("frame is not currently allocated"));}
