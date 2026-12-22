@@ -1727,7 +1727,16 @@ fn terminal_loop() -> ! {
                             let _=desktop_state.cycle_theme();
                             cursor_hide();desktop_render_all(&desktop_state);cursor_draw();
                         }
-                        _=>{}
+                        
+                         0x32 => {
+                             let action=desktop_state.minimize_focused();
+                             if action!=desktop::DesktopAction::None {cursor_hide();desktop_render_all(&desktop_state);cursor_draw();}
+                         }
+                         0x10 => {
+                             let action=desktop_state.close_focused();
+                             if action!=desktop::DesktopAction::None {cursor_hide();desktop_render_all(&desktop_state);cursor_draw();}
+                         }
+                         _=>{}
                     }
                 } else if key.alt {
                     let action=match (key.code,key.extended) {
