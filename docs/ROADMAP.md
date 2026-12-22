@@ -37,9 +37,9 @@ A checked box means repository code exists; it does not imply the whole operatin
 - [x] Initial framebuffer clear and boot splash accent
 - [x] Limine bootloader integration and bootable image
 - [x] Validate bootloader handoff in QEMU
-- [ ] Capture and validate all memory-map regions (implementation added; full-entry CI assertions pending)
+- [x] Capture and validate every memory-map region (type, base, length, overflow, ordering, overlap, and full-entry count checked in BIOS QEMU CI)
 - [x] Reproducible hybrid BIOS/UEFI ISO assembly in CI
-- [ ] Boot-test the UEFI path separately in QEMU/OVMF (test added; first firmware invocation failed; corrected pflash invocation awaiting CI)
+- [ ] Boot-test the UEFI path separately in QEMU/OVMF (earlier firmware invocations failed; current upstream-aligned command is awaiting CI)
 - [ ] Boot and input/display smoke tests in VMware and VirtualBox (manual procedure: [docs/VM_TESTING.md](VM_TESTING.md); not yet run)
 
 ## Stage 2 — minimum kernel services
