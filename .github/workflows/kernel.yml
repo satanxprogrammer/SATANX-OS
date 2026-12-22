@@ -80,10 +80,10 @@ jobs:
           "$limine_tool" bios-install satanx-os.iso
           echo 'Hybrid ISO assembly completed'
 
-      - name: Boot ISO in QEMU and verify serial handoff
+      - name: Boot ISO and exercise interactive terminal
         run: |
           set +e
-          timeout 20s qemu-system-x86_64 \
+          printf 'help\r\nuname\r\nrun demo\r\necho terminal-ok\r\n' | timeout 10s qemu-system-x86_64 \
             -machine q35 -m 512M -smp 2 \
             -cdrom satanx-os.iso -boot d \
             -display none -serial stdio -monitor none \
@@ -96,6 +96,10 @@ jobs:
           fi
           cat qemu-serial.log
           grep -F "SATANX-OS: early boot services initialized" qemu-serial.log
+          grep -F "satanx> " qemu-serial.log
+          grep -F "SATANX-OS x86_64 freestanding-kernel" qemu-serial.log
+          grep -F "[demo] 19 + 23 = 42" qemu-serial.log
+          grep -F "terminal-ok" qemu-serial.log
 
       - uses: actions/upload-artifact@v4
         with:
