@@ -6,7 +6,20 @@ pub struct PciDevice{
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub enum GraphicsAdapter{VirtioGpu,VmwareSvga,VirtualBoxVmsvga,QemuStandardVga,Qxl,OtherDisplay}
-impl PciDevice{pub fn is_display_controller(&self)->bool{self.class_code==0x03}}
+impl PciDevice{
+ pub fn is_display_controller(&self)->bool{self.class_code==0x03}
+ pub fn graphics_adapter(&self)->Option<GraphicsAdapter>{
+  if !self.is_display_controller(){return None;}
+  Some(match(self.vendor_id,self.device_id){
+   (0x1af4,0x1050)|(0x1af4,0x1010)=>GraphicsAdapter::VirtioGpu,
+   (0x15ad,0x0405)=>GraphicsAdapter::VmwareSvga,
+   (0x80ee,0xbeef)=>GraphicsAdapter::VirtualBoxVmsvga,
+   (0x1234,0x1111)=>GraphicsAdapter::QemuStandardVga,
+   (0x1b36,0x0100)=>GraphicsAdapter::Qxl,
+   _=>GraphicsAdapter::OtherDisplay,
+  })
+ }
+}
 #[inline]
 fn config_address(bus:u8,slot:u8,function:u8,offset:u8)->u32{
  0x8000_0000|((bus as u32)<<16)|((slot as u32)<<11)|((function as u32)<<8)|((offset as u32)&0xfc)
