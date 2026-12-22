@@ -81,7 +81,7 @@ fn normalize_parts<'a>(source:&str,out:&'a mut [u8;PATH_CAP])->Result<&'a str,&'
 pub fn exists(p:&str)->bool{access(|fs|fs.find(p).is_some())}
 pub fn is_dir(p:&str)->bool{access(|fs|fs.find(p).map(|i|fs.nodes[i].directory).unwrap_or(false))}
 pub fn mkdir(p:&str)->Result<(),&'static str>{access(|fs|fs.create(p,true))}
-pub fn touch(p:&str)->Result<(),&'static str>{access(|fs|if fs.find(p).is_some(){Ok(())}else{fs.create(p,false)})}
+pub fn touch(p:&str)->Result<(),&'static str>{access(|fs|match fs.find(p){Some(i) if fs.nodes[i].directory=>Err("is a directory"),Some(_)=>Ok(()),None=>fs.create(p,false)})}
 pub fn write(p:&str,b:&[u8])->Result<(),&'static str>{access(|fs|fs.write(p,b))}
 pub fn read(p:&str,out:&mut [u8;DATA_CAP])->Result<usize,&'static str>{access(|fs|{let i=fs.find(p).ok_or("not found")?;if fs.nodes[i].directory{return Err("is a directory")}let n=fs.nodes[i].data_len;out[..n].copy_from_slice(&fs.nodes[i].data[..n]);Ok(n)})}
 pub fn remove(p:&str)->Result<(),&'static str>{access(|fs|fs.remove(p))}
