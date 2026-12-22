@@ -763,8 +763,12 @@ fn initialize_font() {
             write_volatile(core::ptr::addr_of_mut!((*entry).ymin),metrics.ymin as i16);
             write_volatile(core::ptr::addr_of_mut!((*entry).advance),((metrics.advance_width+0.5) as u16).max(1));
             let target=core::ptr::addr_of_mut!((*entry).bitmap).cast::<u8>();
-            for (index,value) in bitmap.iter().enumerate() {
-                write_volatile(target.add(index),*value);
+            for row in 0..metrics.height {
+                for column in 0..metrics.width {
+                    let source=row*metrics.width+column;
+                    let destination=row*FONT_GLYPH_WIDTH+column;
+                    write_volatile(target.add(destination),bitmap[source]);
+                }
             }
         }
     }
