@@ -480,6 +480,7 @@ fn print_help() {
     serial_write("  freetest      Verify physical frame release and reuse\n");
     serial_write("  hhdm          Show higher-half direct-map status\n");
     serial_write("  heap          Show early kernel heap usage\n");
+    serial_write("  pci           Enumerate PCI devices\n");
     serial_write("  timer         Show PIT tick count and uptime\n");
     serial_write("  int3          Trigger a recoverable breakpoint test\n");
     serial_write("  pfault        Trigger a fatal page-fault diagnostic test\n");
