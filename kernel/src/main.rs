@@ -532,7 +532,7 @@ fn execute_command(line: &str, cwd: &mut [u8; 96], cwd_len: &mut usize) {
                 }
             } else { serial_write("HHDM unavailable\\n"); }
         },
-        "schedtest" => run_scheduler_self_test(),\n        "timer" => {
+        "schedtest" => run_scheduler_self_test(),\n        "vmtest" => run_virtual_memory_self_test(),\n        "timer" => {
             serial_write("PIT ticks: ");
             serial_write_u64(timer::ticks());
             serial_write(" uptime-ms: ");
@@ -628,7 +628,38 @@ fn execute_command(line: &str, cwd: &mut [u8; 96], cwd_len: &mut usize) {
 }
 
 
-fn scheduler_demo_task(state:&mut [u8; scheduler::TASK_STATE_BYTES])->scheduler::TaskStep{
+
+fn run_virtual_memory_self_test(){
+ const TEST_VA:u64=0x0000_5000_0000_0000;
+ let hhdm=unsafe{core::ptr::addr_of!(HHDM_OFFSET).read_volatile()};
+ if hhdm==0{serial_write("VM test: HHDM unavailable\\n");return;}
+ let mut allocator=FRAME_ALLOCATOR.lock();
+ match unsafe{paging::translate(hhdm,TEST_VA)}{
+  Ok(None)=>{},
+  Ok(Some(_))=>{serial_write("VM test: test virtual address already mapped\\n");return;},
+  Err(e)=>{serial_write("VM test: initial walk failed: ");serial_write(e);serial_write("\\n");return;}
+ }
+ let Some(frame)=allocator.allocate_frame() else{serial_write("VM test: no data frame available\\n");return;};
+ if let Err(e)=unsafe{memory::zero_frame(hhdm,frame)}{
+  let _=allocator.release_frame(frame);serial_write("VM test: frame clear failed: ");serial_write(e);serial_write("\\n");return;
+ }
+ if let Err(e)=unsafe{paging::map_page(hhdm,&mut allocator,TEST_VA,frame,paging::PageFlags::KERNEL_DATA)}{
+  let _=allocator.release_frame(frame);serial_write("VM test: map failed: ");serial_write(e);serial_write("\\n");return;
+ }
+ let marker=0x5341_5441_4e58_564du64;
+ unsafe{core::ptr::write_volatile(TEST_VA as *mut u64,marker);}
+ let observed=unsafe{core::ptr::read_volatile(TEST_VA as *const u64)};
+ let translated=unsafe{paging::translate(hhdm,TEST_VA)};
+ let unmapped=unsafe{paging::unmap_page(hhdm,TEST_VA)};
+ let clean=matches!(translated,Ok(Some(p)) if p==frame)&&observed==marker&&matches!(unmapped,Ok(Some(p)) if p==frame);
+ let released=allocator.release_frame(frame).is_ok();
+ match unsafe{paging::translate(hhdm,TEST_VA)}{
+  Ok(None) if clean&&released=>serial_write("VM test: PASS (map, write, translate, unmap, reclaim)\\n"),
+  Ok(None)=>serial_write("VM test: FAIL (mapping verification or frame reclaim)\\n"),
+  _=>serial_write("VM test: FAIL (virtual address remained mapped)\\n"),
+ }
+}
+\nfn scheduler_demo_task(state:&mut [u8; scheduler::TASK_STATE_BYTES])->scheduler::TaskStep{
  state[0]=state[0].saturating_add(1);
  serial_write("[sched] task quantum ");serial_write_u64(state[0] as u64);serial_write("\\n");
  if state[0]>=3{scheduler::TaskStep::Complete}else{scheduler::TaskStep::Yield}
