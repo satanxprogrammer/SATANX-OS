@@ -940,7 +940,7 @@ fn desktop_render_theme(palette:desktop::Palette) {
     display_fill_round_rect(address,pitch,width,height,18,12,24,24,7,0x0039d5ff);
     display_draw_text(address,pitch,width,height,25,18,"S",0x00081218);
     display_draw_text(address,pitch,width,height,52,18,"SATANX",0x00f2f6fc);
-    display_draw_text(address,pitch,width,height,130,18,"WAYLAND SESSION",0x008da8bf);
+    display_draw_text(address,pitch,width,height,130,18,"DESKTOP",0x008da8bf);
 
     let ws_left=width.saturating_sub(220);
     for i in 0..4u64 {
@@ -955,13 +955,18 @@ fn desktop_render_theme(palette:desktop::Palette) {
     display_draw_text(address,pitch,width,height,width/2-42,18,"WORKSPACE  01",0x00a9bbd0);
     display_draw_text(address,pitch,width,height,width.saturating_sub(76),18,"GPU  SW",0x008da8bf);
 
-    // Minimal desktop identity; keep the workspace open rather than filling it with fake app tiles.
+    // Spacious welcome surface: restrained hierarchy, no pixel-art tiles or fake app content.
     let left=width/2-270;
-    let top=height/2-100;
-    display_draw_text(address,pitch,width,height,left,top,"SATANX",0x00f2f6fc);
-    display_fill_round_rect(address,pitch,width,height,left,top+30,54,3,3,0x0039d5ff);
-    display_draw_text(address,pitch,width,height,left,top+55,"A QUIET PLACE TO BUILD.",0x00b7c7d9);
-    display_draw_text(address,pitch,width,height,left,top+88,"SUPER + SPACE  /  OPEN LAUNCHER",0x007f96ad);
+    let top=height/2-112;
+    display_blend_round_rect(address,pitch,width,height,left-28,top-26,570,214,20,0x00101d2c,112);
+    display_fill_round_rect(address,pitch,width,height,left-28,top-26,3,214,2,0x0039d5ff);
+    display_draw_text(address,pitch,width,height,left,top,"Welcome to SATANX",0x00f2f6fc);
+    display_fill_round_rect(address,pitch,width,height,left,top+34,48,3,2,0x0039d5ff);
+    display_draw_text(address,pitch,width,height,left,top+62,"A focused desktop for building things.",0x00c2cfdd);
+    display_draw_text(address,pitch,width,height,left,top+96,"SUPER + SPACE",0x0039d5ff);
+    display_draw_text(address,pitch,width,height,left+142,top+96,"Open the app launcher",0x008da8bf);
+    display_draw_text(address,pitch,width,height,left,top+128,"SUPER + 1..4",0x0039d5ff);
+    display_draw_text(address,pitch,width,height,left+142,top+128,"Switch workspaces",0x008da8bf);
 
     // Centered translucent dock with generous spacing and crisp vector glyphs.
     let dock_w=380u64;
@@ -980,10 +985,14 @@ fn desktop_render_theme(palette:desktop::Palette) {
             if i==0{0x0039d5ff}else{0x0060788d});
     }
 
-    // Launcher affordance matches the existing bottom-left pointer hit target.
-    display_blend_round_rect(address,pitch,width,height,16,height.saturating_sub(60),82,42,12,0x00192332,232);
-    display_draw_text(address,pitch,width,height,29,height.saturating_sub(45),"MENU",0x00dce6f0);
-    display_draw_text(address,pitch,width,height,18,height.saturating_sub(18),"SATANX  |  X86_64",0x007f96ad);
+    // Compact launcher control; the bottom-left hit target remains stable.
+    let menu_x=24u64;
+    let menu_y=height.saturating_sub(58);
+    display_blend_round_rect(address,pitch,width,height,menu_x,menu_y,42,42,14,0x00192332,238);
+    display_fill_round_rect(address,pitch,width,height,menu_x+12,menu_y+12,6,6,2,0x0039d5ff);
+    display_fill_round_rect(address,pitch,width,height,menu_x+23,menu_y+12,6,6,2,0x00c5d4e3);
+    display_fill_round_rect(address,pitch,width,height,menu_x+12,menu_y+23,6,6,2,0x00c5d4e3);
+    display_fill_round_rect(address,pitch,width,height,menu_x+23,menu_y+23,6,6,2,0x00c5d4e3);
 }
 const POINTER_MASK: [u16; 18] = [
     0x800,0xC00,0xE00,0xF00,0xF80,0xFC0,0xFE0,0xFF0,0xFF8,
@@ -1168,6 +1177,16 @@ fn desktop_render_all(state:&desktop::Desktop) {
                     display_fill_rect(a,p,w,h,r.x+390,yy-2,if i==2{34}else{4},12,palette.accent);
                 }
             }
+        }
+    }
+    // Running-app indicators are derived from the real window list, not hard-coded.
+    for app in [desktop::App::Terminal,desktop::App::Files,desktop::App::Browser,desktop::App::Settings,desktop::App::Monitor] {
+        let running=state.windows().iter().any(|win|win.app==app&&win.workspace==state.workspace());
+        if running {
+            let slot=app as u8 as u64-1;
+            let dock_x=w/2-190;
+            display_fill_round_rect(a,p,w,h,dock_x+24+slot*66,h-21,18,3,2,
+                if state.focused_index().is_some_and(|index|state.windows()[index].app==app){palette.accent}else{palette.muted});
         }
     }
     // Taskbar entries also restore minimized windows.
