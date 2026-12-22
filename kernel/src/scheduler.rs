@@ -68,12 +68,16 @@ pub fn run_one()->bool{
  };
  let step=function(&mut state);
  let mut scheduler=SCHEDULER.lock();
- let task=&mut scheduler.tasks[index];
- if task.id==id&&task.generation==generation&&task.status==TaskStatus::Running{
-  task.state=state;task.dispatches=task.dispatches.saturating_add(1);
-  scheduler.total_dispatches=scheduler.total_dispatches.saturating_add(1);
-  match step{TaskStep::Yield=>task.status=TaskStatus::Ready,TaskStep::Complete=>{task.status=TaskStatus::Completed;task.function=None;scheduler.completed=scheduler.completed.saturating_add(1);}}
+ let mut did_complete=false;
+ {
+  let task=&mut scheduler.tasks[index];
+  if task.id==id&&task.generation==generation&&task.status==TaskStatus::Running{
+   task.state=state;task.dispatches=task.dispatches.saturating_add(1);
+   match step{TaskStep::Yield=>task.status=TaskStatus::Ready,TaskStep::Complete=>{task.status=TaskStatus::Completed;task.function=None;did_complete=true;}}
+   scheduler.total_dispatches=scheduler.total_dispatches.saturating_add(1);
+  }
  }
+ if did_complete{scheduler.completed=scheduler.completed.saturating_add(1);}
  true
 }
 
