@@ -7,7 +7,7 @@ use core::ptr::{addr_of, read_volatile, write_volatile};
 
 mod ramfs;
 mod memory;
-mod heap;
+mod heap;\nmod interrupts;
 
 const COM1: u16 = 0x3F8;
 const LIMINE_COMMON_MAGIC_0: u64 = 0xc7b1_dd30_df4c_8b88;
@@ -113,7 +113,7 @@ static mut MEMORY_MAP_REQUEST: MemoryMapRequest = MemoryMapRequest {
 static LIMINE_REQUESTS_END: [u64; 2] = [0xadc0_e053_1bb1_0d03, 0x9572_709f_3176_4c62];
 
 #[inline]
-unsafe fn outb(port: u16, value: u8) {
+unsafe pub(crate) fn outb(port: u16, value: u8) {
     unsafe { asm!("out dx, al", in("dx") port, in("al") value, options(nomem, nostack, preserves_flags)); }
 }
 #[inline]
@@ -143,7 +143,7 @@ fn serial_write_byte(byte: u8) {
         core::hint::spin_loop();
     }
 }
-fn serial_write(message: &str) {
+pub(crate) fn serial_write(message: &str) {
     for byte in message.bytes() {
         if byte == b'\n' { serial_write_byte(b'\r'); }
         serial_write_byte(byte);
@@ -156,7 +156,7 @@ fn serial_read_byte() -> Option<u8> {
         None
     }
 }
-fn serial_write_u64(mut value: u64) {
+pub(crate) fn serial_write_u64(mut value: u64) {
     let mut digits = [0u8; 20];
     let mut cursor = digits.len();
     if value == 0 { serial_write_byte(b'0'); return; }
@@ -167,7 +167,7 @@ fn serial_write_u64(mut value: u64) {
     }
     for digit in &digits[cursor..] { serial_write_byte(*digit); }
 }
-fn serial_write_hex(mut value: u64) {
+pub(crate) fn serial_write_hex(mut value: u64) {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut buffer = [b'0'; 16];
     let mut cursor = buffer.len();
@@ -466,7 +466,7 @@ fn execute_command(line: &str, cwd: &mut [u8; 96], cwd_len: &mut usize) {
         "frames" => print_frame_allocator_stats(),
         "palloc" => allocate_physical_frame_command(),
         "hhdm" => report_hhdm(),
-        "heap" => report_heap(),
+        "heap" => report_heap(),\n        "int3" => unsafe { asm!("int3", options(nomem, nostack)); },
         "pwd" => { serial_write(current); serial_write("\n"); }
         "cd" => {
             let mut path = [0u8; 96];
@@ -595,7 +595,7 @@ pub extern "C" fn _start() -> ! {
     serial_write("\nSATANX-OS: Limine handoff reached\n");
     serial_write("Bootstrap: freestanding x86-64 kernel\n");
     report_memory_map();
-    initialize_hhdm();
+    interrupts::initialize();\n    initialize_hhdm();
     initialize_physical_allocator();
     initialize_framebuffer_splash();
     serial_write("SATANX-OS: early boot services initialized\n");
