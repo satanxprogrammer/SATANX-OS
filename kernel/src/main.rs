@@ -662,7 +662,8 @@ fn run_virtual_memory_self_test(){
   _=>serial_write("VM test: FAIL (virtual address remained mapped)\n"),
  }
 }
-\nfn scheduler_demo_task(state:&mut [u8; scheduler::TASK_STATE_BYTES])->scheduler::TaskStep{
+
+fn scheduler_demo_task(state:&mut [u8; scheduler::TASK_STATE_BYTES])->scheduler::TaskStep{
  state[0]=state[0].saturating_add(1);
  serial_write("[sched] task quantum ");serial_write_u64(state[0] as u64);serial_write("\n");
  if state[0]>=3{scheduler::TaskStep::Complete}else{scheduler::TaskStep::Yield}
