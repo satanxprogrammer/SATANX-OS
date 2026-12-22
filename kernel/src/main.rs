@@ -669,11 +669,11 @@ fn initialize_backbuffer() {
     let pitch=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_PITCH))};
     let height=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_HEIGHT))};
     if framebuffer.is_null(){return;}
-    let Some(bytes)=pitch.checked_mul(height) else {serial_write("Backbuffer: size overflow; using direct framebuffer\\n");return;};
-    let Ok(size)=usize::try_from(bytes) else {serial_write("Backbuffer: size exceeds address space\\n");return;};
-    let Ok(layout)=Layout::from_size_align(size,4096) else {serial_write("Backbuffer: invalid allocation layout\\n");return;};
+    let Some(bytes)=pitch.checked_mul(height) else {serial_write("Backbuffer: size overflow; using direct framebuffer\n");return;};
+    let Ok(size)=usize::try_from(bytes) else {serial_write("Backbuffer: size exceeds address space\n");return;};
+    let Ok(layout)=Layout::from_size_align(size,4096) else {serial_write("Backbuffer: invalid allocation layout\n");return;};
     let buffer=unsafe{heap::ALLOCATOR.alloc(layout)};
-    if buffer.is_null(){serial_write("Backbuffer: allocation failed; using direct framebuffer\\n");return;}
+    if buffer.is_null(){serial_write("Backbuffer: allocation failed; using direct framebuffer\n");return;}
     for offset in (0..size).step_by(4) {
         let pixel=unsafe{read_volatile(framebuffer.add(offset).cast::<u32>())};
         unsafe{write_volatile(buffer.add(offset).cast::<u32>(),pixel);}
@@ -683,7 +683,7 @@ fn initialize_backbuffer() {
         write_volatile(core::ptr::addr_of_mut!(FRAMEBUFFER_BYTES),bytes);
         write_volatile(core::ptr::addr_of_mut!(DISPLAY_ADDRESS),buffer);
     }
-    serial_write("Graphics: double-buffered framebuffer surface enabled\\n");
+    serial_write("Graphics: double-buffered framebuffer surface enabled\n");
 }
 
 fn present_framebuffer_rect(x:u64,y:u64,width:u64,height:u64) {
