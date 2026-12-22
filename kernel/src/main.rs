@@ -922,75 +922,68 @@ fn desktop_render_theme(palette:desktop::Palette) {
     let pitch=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_PITCH))};
     if address.is_null()||width<640||height<400{return;}
 
-    // Modern dark desktop wallpaper: deep vertical gradient with restrained neon geometry.
+    // A restrained, smooth desktop backdrop. Keep the geometry abstract: no pixel-art tiles.
     for y in 0..height {
         let t=(y.saturating_mul(255)/height.max(1)) as u32;
-        let top=0x000b_1220u32;
-        let bottom=0x0014_2032u32;
+        let top=0x00080d18u32;
+        let bottom=0x00131d2d;
         let channel=|shift:u32|((((top>>shift)&255)*(255-t)+((bottom>>shift)&255)*t)/255)<<shift;
-        let color=channel(16)|channel(8)|channel(0);
-        display_fill_rect(address,pitch,width,height,0,y,width,1,color);
+        display_fill_rect(address,pitch,width,height,0,y,width,1,channel(16)|channel(8)|channel(0));
     }
-    let glow_x=(width*3/4) as i64;
-    let glow_y=(height/3) as i64;
-    for radius in (90i64..=390).step_by(30) {
-        display_draw_circle(address,pitch,width,height,glow_x,glow_y,radius,0x0021_6078);
-    }
-    for offset in (0..height).step_by(48) {
-        display_fill_rect(address,pitch,width,height,0,offset,width,1,0x0012_2637);
-    }
-    display_blend_rect(address,pitch,width,height,0,0,width,42,palette.topbar,238);
-    display_fill_rect(address,pitch,width,height,0,41,width,1,0x0030_465d);
+    // Large translucent shapes create depth without expensive per-pixel effects.
+    display_blend_round_rect(address,pitch,width,height,width*5/8,height/8,width/2,height/2,150,0x00102f48,72);
+    display_blend_round_rect(address,pitch,width,height,width/8,height*3/5,width/2,height/3,120,0x0013263d,58);
+    display_blend_round_rect(address,pitch,width,height,width/3,height/3,width/2,height/2,180,0x00101b30,45);
 
-    // Compact Wayland/Hyprland-inspired top panel.
-    display_fill_round_rect(address,pitch,width,height,14,7,30,28,8,0x0039_d5ff);
-    display_draw_text(address,pitch,width,height,22,17,"S",0x0008_1724);
-    display_draw_text(address,pitch,width,height,56,17,"SATANX",0x00f0_f5fb);
-    display_draw_text(address,pitch,width,height,146,17,"DESKTOP SESSION",0x008da8bf);
-    display_draw_text(address,pitch,width,height,width/2-34,17,"D E S K T O P",0x005c_748b);
-    display_draw_text(address,pitch,width,height,width.saturating_sub(230),17,"VGPU  SW",0x008da8bf);
-    let uptime=timer::ticks()/timer::TICK_HZ;
-    let minutes=(uptime/60)%100;let seconds=uptime%60;
-    let mut clock=*b"00:00";
-    clock[0]=b'0'+(minutes/10) as u8;clock[1]=b'0'+(minutes%10) as u8;
-    clock[3]=b'0'+(seconds/10) as u8;clock[4]=b'0'+(seconds%10) as u8;
-    display_draw_text(address,pitch,width,height,width.saturating_sub(76),17,core::str::from_utf8(&clock).unwrap_or("--:--"),0x00e6_edf3);
+    // Waybar-like panel: compact workspace strip, centered session label, status cluster.
+    display_blend_round_rect(address,pitch,width,height,10,7,width.saturating_sub(20),34,10,palette.topbar,244);
+    display_fill_round_rect(address,pitch,width,height,18,12,24,24,7,0x0039d5ff);
+    display_draw_text(address,pitch,width,height,25,18,"S",0x00081218);
+    display_draw_text(address,pitch,width,height,52,18,"SATANX",0x00f2f6fc);
+    display_draw_text(address,pitch,width,height,130,18,"WAYLAND SESSION",0x008da8bf);
 
-    // Quiet desktop identity and launch shortcuts.
-    let left=width/2-300;
-    let top=height/2-150;
-    display_draw_text(address,pitch,width,height,left,top,"GOOD EVENING.",0x008da8bf);
-    display_draw_text(address,pitch,width,height,left,top+42,"A workspace that",0x00f0_f5fb);
-    display_draw_text(address,pitch,width,height,left,top+78,"gets out of your way.",0x0039_d5ff);
-    display_draw_text(address,pitch,width,height,left,top+122,"FAST. FOCUSED. YOURS.",0x00a9_bbd0);
-    display_fill_rect(address,pitch,width,height,left,top+158,92,2,0x0039_d5ff);
-
-    // Floating application shortcuts, not a pixel-art / block-themed desktop.
-    let card_y=top+190;
-    let apps=[desktop::App::Terminal,desktop::App::Files,desktop::App::Browser,desktop::App::Settings];
-    let labels=["TERMINAL","FILES","BROWSER","SETTINGS"];
+    let ws_left=width.saturating_sub(220);
     for i in 0..4u64 {
-        let x=left+i*142;
-        display_blend_round_rect(address,pitch,width,height,x,card_y,128,92,12,0x0020_3045,232);
-        display_fill_round_rect(address,pitch,width,height,x+12,card_y+12,36,36,10,0x0030_465d);
-        desktop_draw_app_icon(address,pitch,width,height,x+18,card_y+18,24,apps[i as usize] as u8-1,0x0039_d5ff);
-        display_draw_text(address,pitch,width,height,x+12,card_y+62,labels[i as usize],0x00e6_edf3);
+        let x=ws_left+i*48;
+        let active=i==0;
+        display_fill_round_rect(address,pitch,width,height,x,12,38,24,7,
+            if active{0x0039d5ff}else{0x00233348});
+        let digit=[b'1'+i as u8];
+        display_draw_text(address,pitch,width,height,x+15,18,core::str::from_utf8(&digit).unwrap_or("1"),
+            if active{0x00081218}else{0x00a9bbd0});
     }
+    display_draw_text(address,pitch,width,height,width/2-42,18,"WORKSPACE  01",0x00a9bbd0);
+    display_draw_text(address,pitch,width,height,width.saturating_sub(76),18,"●  SW",0x008da8bf);
 
-    // Centered translucent dock with app indicators.
-    let dock_w=380u64;
+    // Minimal desktop identity; keep the workspace open rather than filling it with fake app tiles.
+    let left=width/2-270;
+    let top=height/2-100;
+    display_draw_text(address,pitch,width,height,left,top,"SATANX",0x00f2f6fc);
+    display_fill_round_rect(address,pitch,width,height,left,top+30,54,3,3,0x0039d5ff);
+    display_draw_text(address,pitch,width,height,left,top+55,"A QUIET PLACE TO BUILD.",0x00b7c7d9);
+    display_draw_text(address,pitch,width,height,left,top+88,"SUPER + SPACE  /  OPEN LAUNCHER",0x007f96ad);
+
+    // Centered translucent dock with generous spacing and crisp vector glyphs.
+    let dock_w=390u64;
     let dock_x=width/2-dock_w/2;
-    let dock_y=height.saturating_sub(70);
-    display_blend_round_rect(address,pitch,width,height,dock_x,dock_y,dock_w,54,18,0x0020_3045,224);
-    display_fill_rect(address,pitch,width,height,dock_x+18,dock_y+1,dock_w-36,1,0x0045_6078);
+    let dock_y=height.saturating_sub(76);
+    display_blend_round_rect(address,pitch,width,height,dock_x,dock_y,dock_w,58,19,0x00192332,232);
+    display_fill_round_rect(address,pitch,width,height,dock_x+18,dock_y+1,dock_w-36,1,1,0x00465b70);
     let dock_apps=[desktop::App::Terminal,desktop::App::Files,desktop::App::Browser,desktop::App::Settings,desktop::App::Monitor];
     for i in 0..5u64 {
-        let x=dock_x+24+i*66;
-        display_fill_round_rect(address,pitch,width,height,x,dock_y+9,42,36,11,0x002b_4056);
-        desktop_draw_app_icon(address,pitch,width,height,x+9,dock_y+15,24,dock_apps[i as usize] as u8-1,if i==0{0x0039_d5ff}else{0x00c5_d4e3});
+        let x=dock_x+25+i*68;
+        display_fill_round_rect(address,pitch,width,height,x,dock_y+10,42,38,12,
+            if i==0{0x0030445a}else{0x00243142});
+        desktop_draw_app_icon(address,pitch,width,height,x+9,dock_y+17,24,dock_apps[i as usize] as u8-1,
+            if i==0{0x0039d5ff}else{0x00c5d4e3});
+        display_fill_round_rect(address,pitch,width,height,x+18,dock_y+51,6,2,1,
+            if i==0{0x0039d5ff}else{0x0060788d});
     }
-    display_draw_text(address,pitch,width,height,18,height.saturating_sub(18),"SATANX  |  X86_64",0x008da8bf);
-    display_draw_text(address,pitch,width,height,width.saturating_sub(190),height.saturating_sub(18),"SUPER + SPACE  LAUNCHER",0x008da8bf);
+
+    // Launcher affordance matches the existing bottom-left pointer hit target.
+    display_blend_round_rect(address,pitch,width,height,16,height.saturating_sub(67),82,38,12,0x00192332,232);
+    display_draw_text(address,pitch,width,height,29,height.saturating_sub(54),"MENU",0x00dce6f0);
+    display_draw_text(address,pitch,width,height,18,height.saturating_sub(18),"SATANX  |  X86_64",0x007f96ad);
 }
 const POINTER_MASK: [u16; 18] = [
     0x800,0xC00,0xE00,0xF00,0xF80,0xFC0,0xFE0,0xFF0,0xFF8,
