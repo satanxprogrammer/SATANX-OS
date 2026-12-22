@@ -424,6 +424,22 @@ mod tests {
         d.pointer_down(r.x+100,r.y+12);d.pointer_move(600,300);d.pointer_up();
         assert_ne!(d.windows()[0].bounds.x,r.x);
     }
+    #[test] fn minimized_window_can_be_restored_from_dock() {
+        let mut d=Desktop::new(1280,800);
+        d.open(App::Terminal);
+        d.minimize_focused();
+        assert!(!d.windows()[0].visible);
+        assert_eq!(d.open(App::Terminal),DesktopAction::Redraw);
+        assert!(d.windows()[0].visible);
+    }
+    #[test] fn maximize_and_restore_toggle_window_geometry() {
+        let mut d=Desktop::new(1280,800);
+        d.open(App::Terminal);
+        d.toggle_maximize();
+        assert!(d.windows()[0].maximized);
+        d.toggle_maximize();
+        assert!(!d.windows()[0].maximized);
+    }
     #[test] fn settings_window_changes_theme_from_pointer_click() {
         let mut d=Desktop::new(1280,800);
         d.open(App::Settings);
