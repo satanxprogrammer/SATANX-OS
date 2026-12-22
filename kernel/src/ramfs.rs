@@ -60,7 +60,7 @@ fn access<R>(f: impl FnOnce(&mut RamFs)->R)->R {
     // Early kernel shell is single-core and non-preemptive.
     unsafe { f(&mut *core::ptr::addr_of_mut!(FS)) }
 }
-pub fn normalize(input:&str,cwd:&str,out:&mut [u8;PATH_CAP])->Result<&str,&'static str>{
+pub fn normalize<'a>(input:&str,cwd:&str,out:&'a mut [u8;PATH_CAP])->Result<&'a str,&'static str>{
     let mut joined=[0u8;PATH_CAP*2]; let mut n=0;
     let source=if input.starts_with('/') { input } else if cwd=="/" { input } else { return normalize_join(cwd,input,out); };
     for b in source.bytes(){ if n==joined.len(){return Err("path too long")} joined[n]=b;n+=1; }
