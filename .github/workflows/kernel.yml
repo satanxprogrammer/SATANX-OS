@@ -188,6 +188,7 @@ jobs:
           name: satanx-os-boot-and-debug-evidence
           path: |
             satanx-os.iso
+            satanx-uefi.img
             qemu-serial.log
             qemu-uefi-serial.log
             ovmf-debug.log
