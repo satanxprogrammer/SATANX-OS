@@ -86,7 +86,7 @@ impl Window {
 pub enum DesktopAction { None, Redraw, Launch(App), WorkspaceChanged(u8) }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub enum HoverTarget {
-    LauncherButton,Dock(App),Workspace(u8),LauncherItem(App),
+    LauncherButton,LauncherSearch,Dock(App),Workspace(u8),LauncherItem(App),
     Window(App),WindowMinimize(App),WindowMaximize(App),WindowClose(App),
 }
 
@@ -230,6 +230,8 @@ impl Desktop {
     fn hit_test(&self,x:u64,y:u64)->Option<HoverTarget> {
         let (sw,sh)=self.screen;
         if self.launcher_open {
+            let search_top=sh.saturating_sub(360)+48;
+            if x>=30&&x<306&&y>=search_top&&y<search_top+34{return Some(HoverTarget::LauncherSearch);}
             let top=sh.saturating_sub(360)+92;
             let (apps,count)=self.launcher_matches();
             if x>=30&&x<306&&y>=top&&y<top+count as u64*46 {
@@ -358,6 +360,8 @@ impl Desktop {
     pub fn pointer_down(&mut self,x:u64,y:u64)->DesktopAction {
         let (sw,sh)=self.screen;
         if self.launcher_open {
+            let search_top=sh.saturating_sub(360)+48;
+            if x>=30&&x<306&&y>=search_top&&y<search_top+34{return DesktopAction::Redraw;}
             let top=sh.saturating_sub(360)+92;
             let (apps,count)=self.launcher_matches();
             if x>=30&&x<306&&y>=top&&y<top+count as u64*46 {
