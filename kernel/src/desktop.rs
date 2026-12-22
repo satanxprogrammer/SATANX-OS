@@ -87,7 +87,7 @@ pub enum DesktopAction { None, Redraw, Launch(App), WorkspaceChanged(u8) }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub enum HoverTarget {
     LauncherButton,LauncherSearch,Dock(App),Workspace(u8),LauncherItem(App),
-    Window(App),WindowMinimize(App),WindowMaximize(App),WindowClose(App),ContextMenuItem(u8),
+    Window(App),WindowMinimize(App),WindowMaximize(App),WindowClose(App),ContextMenuItem(u8),QuickSettingsItem(u8),
 }
 
 pub struct Desktop {
@@ -108,6 +108,7 @@ pub struct Desktop {
     launcher_query:[u8;32],
     launcher_query_len:usize,
     context_menu:Option<(u64,u64)>,
+    quick_settings:bool,
 }
 fn ascii_contains(haystack:&str,needle:&str)->bool {
     if needle.is_empty(){return true;}
@@ -124,7 +125,7 @@ impl Desktop {
         Self {
             windows:[Window::EMPTY;MAX_WINDOWS],count:0,focused:None,
             workspace:0,layout:LayoutMode::Tiling,theme:ThemeId::Midnight,dragging:None,drag_offset:(0,0),screen:(width,height),
-            cascade:0,launcher_open:false,resizing:None,resize_start:(0,0,0,0),hovered:None,launcher_query:[0;32],launcher_query_len:0,context_menu:None,
+            cascade:0,launcher_open:false,resizing:None,resize_start:(0,0,0,0),hovered:None,launcher_query:[0;32],launcher_query_len:0,context_menu:None,quick_settings:false,
         }
     }
     pub fn windows(&self)->&[Window] { &self.windows[..self.count] }
@@ -139,6 +140,12 @@ impl Desktop {
     pub const fn launcher_open(&self)->bool { self.launcher_open }
     pub const fn hovered(&self)->Option<HoverTarget> { self.hovered }
     pub const fn context_menu(&self)->Option<(u64,u64)> { self.context_menu }
+    pub const fn quick_settings_open(&self)->bool { self.quick_settings }
+    pub fn toggle_quick_settings(&mut self)->DesktopAction {
+        self.quick_settings=!self.quick_settings;
+        if self.quick_settings {self.context_menu=None;self.launcher_open=false;}
+        DesktopAction::Redraw
+    }
     pub fn open_context_menu(&mut self,x:u64,y:u64)->DesktopAction {
         let (sw,sh)=self.screen;
         self.launcher_open=false;
@@ -237,6 +244,13 @@ impl Desktop {
     }
     fn hit_test(&self,x:u64,y:u64)->Option<HoverTarget> {
         let (sw,sh)=self.screen;
+        if self.quick_settings {
+            if x>=18&&x<310&&y>=52&&y<52+5*42 {
+                let row=((y-52)/42) as u8;
+                if row<5{return Some(HoverTarget::QuickSettingsItem(row));}
+            }
+            return None;
+        }
         if let Some((mx,my))=self.context_menu {
             if x>=mx+8&&x<mx+200&&y>=my+38&&y<my+242 {
                 let row=((y-(my+38))/34) as u8;
@@ -374,6 +388,21 @@ impl Desktop {
     }
     pub fn pointer_down(&mut self,x:u64,y:u64)->DesktopAction {
         let (sw,sh)=self.screen;
+        if self.quick_settings {
+            self.quick_settings=false;
+            if x>=18&&x<310&&y>=52&&y<52+5*42 {
+                return match ((y-52)/42) as u8 {
+                    0=>self.cycle_theme(),1=>self.toggle_layout(),2=>self.open(App::Settings),
+                    3=>self.open(App::Monitor),4=>{self.launcher_open=true;self.launcher_query_len=0;DesktopAction::Redraw},
+                    _=>DesktopAction::Redraw,
+                };
+            }
+        }
+        if y<38&&x<170 {
+            self.quick_settings=!self.quick_settings;
+            if self.quick_settings {self.context_menu=None;self.launcher_open=false;}
+            return DesktopAction::Redraw;
+        }
         if let Some((mx,my))=self.context_menu {
             self.context_menu=None;
             if x>=mx+8&&x<mx+200&&y>=my+38&&y<my+242 {
@@ -512,6 +541,23 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn quick_settings_button_opens_and_theme_action_cycles() {
+        let mut d=Desktop::new(1280,800);
+        assert_eq!(d.pointer_down(80,20),DesktopAction::Redraw);
+        assert!(d.quick_settings_open());
+        assert_eq!(d.pointer_move(80,60),DesktopAction::Redraw);
+        assert_eq!(d.hovered(),Some(HoverTarget::QuickSettingsItem(0)));
+        assert_eq!(d.pointer_down(80,60),DesktopAction::Redraw);
+        assert_eq!(d.theme(),ThemeId::Nord);
+        assert!(!d.quick_settings_open());
+    }
+    #[test] fn quick_settings_can_launch_system_monitor() {
+        let mut d=Desktop::new(1280,800);
+        d.toggle_quick_settings();
+        assert_eq!(d.pointer_down(90,52+3*42+8),DesktopAction::Launch(App::Monitor));
+        assert_eq!(d.windows()[0].app,App::Monitor);
+        assert!(!d.quick_settings_open());
+    }
     #[test] fn right_click_context_menu_opens_and_launches_an_app() {
         let mut d=Desktop::new(1280,800);
         assert_eq!(d.open_context_menu(300,240),DesktopAction::Redraw);
