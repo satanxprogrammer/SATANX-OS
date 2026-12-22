@@ -143,6 +143,7 @@ jobs:
           grep -E "PIT ticks: [1-9][0-9]*" qemu-serial.log
           grep -F "Kernel heap: used=0 bytes capacity=262144 bytes" qemu-serial.log
           grep -F "Scheduler: quanta=3 dispatches=3 completed=1 ready=0" qemu-serial.log
+          grep -F "VM test: PASS (map, write, translate, unmap, reclaim)" qemu-serial.log
           grep -F "Physical frame allocator: ready" qemu-serial.log
           grep -F "mapped and zeroed through HHDM" qemu-serial.log
           grep -F "Frame reclaim test: PASS (released frame reused)" qemu-serial.log
@@ -219,6 +220,7 @@ jobs:
           grep -E "PIT ticks: [1-9][0-9]*" qemu-uefi-serial.log
           grep -F "Kernel heap: used=0 bytes capacity=262144 bytes" qemu-uefi-serial.log
           grep -F "Scheduler: quanta=3 dispatches=3 completed=1 ready=0" qemu-uefi-serial.log
+          grep -F "VM test: PASS (map, write, translate, unmap, reclaim)" qemu-uefi-serial.log
           grep -F "mapped and zeroed through HHDM" qemu-uefi-serial.log
           grep -F "Frame reclaim test: PASS (released frame reused)" qemu-uefi-serial.log
           grep -F "Exception: breakpoint (vector 3) handled" qemu-uefi-serial.log
