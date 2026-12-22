@@ -18,7 +18,7 @@ const LIMINE_COMMON_MAGIC_0: u64 = 0xc7b1_dd30_df4c_8b88;
 const LIMINE_COMMON_MAGIC_1: u64 = 0x0a82_e883_a194_f07b;
 const LINE_CAPACITY: usize = 128;
 
-static FRAME_ALLOCATOR: sync::SpinLock<memory::FrameAllocator> = sync::SpinLock::new(memory::FrameAllocator::new());
+static FRAME_ALLOCATOR: sync::IrqSpinLock<memory::FrameAllocator> = sync::IrqSpinLock::new(memory::FrameAllocator::new());
 static mut HHDM_OFFSET: u64 = 0;
 
 #[repr(C)]
