@@ -1,10 +1,13 @@
-//! Early physical frame allocator.
+//! Early physical frame allocator with a bounded reclaim list.
 //!
-//! The allocator returns physical frame addresses. The HHDM helper below allows
-//! callers to access frames after confirming the bootloader supplied a mapping.
+//! Frames are 4 KiB aligned physical addresses. The allocator starts with a
+//! monotonic scan of Limine's usable regions and reuses explicitly released
+//! frames before consuming new ones. The fixed free-list capacity keeps this
+//! early boot allocator independent of heap allocation.
 
 pub const FRAME_SIZE: u64 = 4096;
 pub const MAX_REGIONS: usize = 256;
+pub const FREE_LIST_CAPACITY: usize = 4096;
 
 /// Convert a physical address to its HHDM virtual address.
 #[inline]
@@ -26,6 +29,8 @@ pub struct FrameAllocator {
     regions: [Region; MAX_REGIONS],
     region_count: usize,
     cursor: usize,
+    free_frames: [u64; FREE_LIST_CAPACITY],
+    free_count: usize,
 }
 
 /// Clear one frame through the Limine higher-half direct map.
@@ -53,6 +58,8 @@ impl FrameAllocator {
             regions: [Region::EMPTY; MAX_REGIONS],
             region_count: 0,
             cursor: 0,
+            free_frames: [0; FREE_LIST_CAPACITY],
+            free_count: 0,
         }
     }
 
@@ -82,8 +89,15 @@ impl FrameAllocator {
         Ok(())
     }
 
-    /// Allocate one frame and return its physical address.
+    /// Allocate a frame, preferring a previously released frame.
     pub fn allocate_frame(&mut self) -> Option<u64> {
+        if self.free_count != 0 {
+            self.free_count -= 1;
+            let frame = self.free_frames[self.free_count];
+            self.free_frames[self.free_count] = 0;
+            return Some(frame);
+        }
+
         while self.cursor < self.region_count {
             let region = &mut self.regions[self.cursor];
             if region.next < region.end {
@@ -96,11 +110,47 @@ impl FrameAllocator {
         None
     }
 
-    pub fn available_frames(&self) -> u64 {
+    /// Return a previously allocated frame to the reusable pool.
+    ///
+    /// Frames outside configured regions, frames not yet handed out, and
+    /// duplicate releases are rejected. The free list is deliberately bounded;
+    /// callers must handle capacity errors rather than silently leak a frame.
+    pub fn release_frame(&mut self, frame: u64) -> Result<(), &'static str> {
+        if frame & (FRAME_SIZE - 1) != 0 {
+            return Err("unaligned physical frame");
+        }
+        let belongs_to_allocated_region = self.regions[..self.region_count]
+            .iter()
+            .any(|region| frame >= region.next.saturating_sub(region.next - region.end.min(region.next))
+                && frame < region.next && frame < region.end);
+        if !belongs_to_allocated_region {
+            return Err("frame was not allocated by this allocator");
+        }
+        if self.free_frames[..self.free_count].contains(&frame) {
+            return Err("frame already released");
+        }
+        if self.free_count == FREE_LIST_CAPACITY {
+            return Err("free-list capacity reached");
+        }
+        self.free_frames[self.free_count] = frame;
+        self.free_count += 1;
+        Ok(())
+    }
+
+    /// Number of not-yet-allocated frames, excluding reusable released frames.
+    pub fn unallocated_frames(&self) -> u64 {
         self.regions[..self.region_count]
             .iter()
             .map(|region| (region.end - region.next) / FRAME_SIZE)
             .sum()
+    }
+
+    pub fn available_frames(&self) -> u64 {
+        self.unallocated_frames().saturating_add(self.free_count as u64)
+    }
+
+    pub fn free_list_count(&self) -> usize {
+        self.free_count
     }
 
     pub fn region_count(&self) -> usize {
