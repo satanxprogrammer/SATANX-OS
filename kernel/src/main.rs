@@ -184,6 +184,26 @@ fn display_fill_rect(
     }
 }
 
+fn display_fill_round_rect(
+    address:*mut u8,pitch:u64,width:u64,height:u64,
+    x:u64,y:u64,rect_width:u64,rect_height:u64,radius:u64,color:u32,
+) {
+    let radius=radius.min(rect_width/2).min(rect_height/2);
+    if radius==0 { display_fill_rect(address,pitch,width,height,x,y,rect_width,rect_height,color); return; }
+    for row in 0..rect_height {
+        let dy=if row<radius {radius-row} else if row>=rect_height-radius {row-(rect_height-radius-1)} else {0};
+        let mut inset=0u64;
+        if dy>0 {
+            let rr=radius*radius;
+            let target=rr.saturating_sub(dy*dy);
+            while inset<radius && (radius-inset)*(radius-inset)>target {inset+=1;}
+        }
+        if rect_width>inset*2 {
+            display_fill_rect(address,pitch,width,height,x+inset,y+row,rect_width-inset*2,1,color);
+        }
+    }
+}
+
 fn display_glyph(ch: u8) -> [u8; 7] {
     match ch.to_ascii_uppercase() {
         b'A' => [14,17,17,31,17,17,17], b'B' => [30,17,17,30,17,17,30],
@@ -672,7 +692,7 @@ fn desktop_render() {
     }
 
     // Left-side launcher rail.
-    display_fill_rect(address,pitch,width,height,18,62,58,height.saturating_sub(150),0x0013_2031);
+    display_fill_round_rect(address,pitch,width,height,18,62,58,height.saturating_sub(150),14,0x0013_2031);
     display_fill_rect(address,pitch,width,height,18,62,58,3,0x0039_d5ff);
     let rail_y = [86u64,146,206,266,326];
     let rail_colors = [0x0039_d5ff,0x007e_9bb8,0x007e_9bb8,0x007e_9bb8,0x007e_9bb8];
@@ -700,7 +720,7 @@ fn desktop_render() {
     // Bottom translucent-style dock and status area.
     let dock_w = 310u64;
     let dock_x = width/2-dock_w/2;
-    display_fill_rect(address,pitch,width,height,dock_x,height-66,dock_w,48,0x0020_3045);
+    display_fill_round_rect(address,pitch,width,height,dock_x,height-66,dock_w,48,16,0x0020_3045);
     for i in 0..5u64 {
         let x=dock_x+18+i*58;
         display_fill_rect(address,pitch,width,height,x,height-54,30,26,0x002d_435c);
@@ -795,9 +815,10 @@ fn desktop_render_all(state:&desktop::Desktop) {
     for win in state.windows() {
         if !win.visible || win.workspace!=state.workspace(){continue;}
         let r=win.bounds;
-        display_fill_rect(a,p,w,h,r.x+6,r.y+8,r.width,r.height,0x0003_0710);
-        display_fill_rect(a,p,w,h,r.x,r.y,r.width,r.height,if win.focused{0x001b_2a3d}else{0x0015_2030});
-        display_fill_rect(a,p,w,h,r.x,r.y,r.width,desktop::TITLE_HEIGHT,if win.focused{0x0028_4058}else{0x001e_2e42});
+        display_fill_round_rect(a,p,w,h,r.x+6,r.y+8,r.width,r.height,12,0x0003_0710);
+        display_fill_round_rect(a,p,w,h,r.x,r.y,r.width,r.height,12,if win.focused{0x001b_2a3d}else{0x0015_2030});
+        display_fill_round_rect(a,p,w,h,r.x,r.y,r.width,desktop::TITLE_HEIGHT+10,12,if win.focused{0x0028_4058}else{0x001e_2e42});
+        display_fill_rect(a,p,w,h,r.x,r.y+desktop::TITLE_HEIGHT,r.width,8,if win.focused{0x001b_2a3d}else{0x0015_2030});
         display_fill_rect(a,p,w,h,r.x,r.y,3,r.height,if win.focused{0x0039_d5ff}else{0x004a_6078});
         display_draw_text(a,p,w,h,r.x+18,r.y+13,win.app.title(),0x00f0_f5fc);
         display_fill_rect(a,p,w,h,r.x+r.width-92,r.y+10,12,12,0x007e_9bb8);
@@ -852,8 +873,8 @@ fn desktop_render_all(state:&desktop::Desktop) {
     }
     if state.launcher_open() {
         let py=h.saturating_sub(330);
-        display_fill_rect(a,p,w,h,24,py+6,300,310,0x0003_0710);
-        display_fill_rect(a,p,w,h,18,py,300,310,0x0018_2639);
+        display_fill_round_rect(a,p,w,h,24,py+6,300,310,14,0x0003_0710);
+        display_fill_round_rect(a,p,w,h,18,py,300,310,14,0x0018_2639);
         display_fill_rect(a,p,w,h,18,py,300,38,0x0028_4058);
         display_draw_text(a,p,w,h,34,py+14,"APPLICATIONS",0x0039_d5ff);
         let labels=["TERMINAL","FILES","WEB BROWSER","SETTINGS","SYSTEM MONITOR"];
