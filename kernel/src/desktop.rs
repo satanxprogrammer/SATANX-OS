@@ -123,7 +123,13 @@ impl Desktop {
     fn reflow(&mut self) {
         if self.layout!=LayoutMode::Tiling{return;}
         let mut ids=[0usize;MAX_WINDOWS];let mut count=0usize;
+        if let Some(focused)=self.focused {
+            if self.windows[focused].visible&&self.windows[focused].workspace==self.workspace {
+                ids[count]=focused;count+=1;
+            }
+        }
         for i in 0..self.count {
+            if Some(i)==self.focused {continue;}
             if self.windows[i].visible&&self.windows[i].workspace==self.workspace {
                 ids[count]=i;count+=1;
             }
@@ -424,6 +430,14 @@ mod tests {
         d.cycle_theme();assert_eq!(d.theme(),ThemeId::Nord);
         d.cycle_theme();assert_eq!(d.theme(),ThemeId::Light);
         d.cycle_theme();assert_eq!(d.theme(),ThemeId::Midnight);
+    }
+    #[test] fn focused_window_becomes_tiling_master() {
+        let mut d=Desktop::new(1280,800);
+        d.open(App::Terminal);d.open(App::Files);
+        d.open(App::Terminal);
+        let focused=d.windows()[1].bounds;
+        let other=d.windows()[0].bounds;
+        assert!(focused.x<other.x);
     }
     #[test] fn tiling_layout_reflows_windows() {
         let mut d=Desktop::new(1280,800);
