@@ -7,6 +7,12 @@
 pub const FRAME_SIZE: u64 = 4096;
 pub const MAX_REGIONS: usize = 256;
 
+/// Convert a physical address to its HHDM virtual address.
+#[inline]
+pub fn direct_map_address(hhdm_offset: u64, physical_address: u64) -> Option<u64> {
+    hhdm_offset.checked_add(physical_address)
+}
+
 #[derive(Clone, Copy)]
 struct Region {
     next: u64,
