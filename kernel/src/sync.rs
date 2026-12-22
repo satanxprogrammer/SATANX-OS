@@ -102,3 +102,62 @@ mod tests {
         assert_eq!(*lock.lock(), 9);
     }
 }
+
+/// Spin lock that masks local interrupts while held.
+///
+/// This prevents an interrupt handler on the same CPU from deadlocking when
+/// it attempts to acquire a lock held by the interrupted context. It does not
+/// replace the need for an SMP-safe lock; the underlying atomic lock provides
+/// cross-core exclusion.
+pub struct IrqSpinLock<T: ?Sized> {
+    inner: SpinLock<T>,
+}
+
+unsafe impl<T: ?Sized + Send> Send for IrqSpinLock<T> {}
+unsafe impl<T: ?Sized + Send> Sync for IrqSpinLock<T> {}
+
+impl<T> IrqSpinLock<T> {
+    pub const fn new(value: T) -> Self { Self { inner: SpinLock::new(value) } }
+}
+impl<T: ?Sized> IrqSpinLock<T> {
+    pub fn lock(&self) -> IrqSpinLockGuard<'_, T> {
+        let flags: u64;
+        unsafe {
+            core::arch::asm!("pushfq", "pop {}", "cli", out(reg) flags, options(nomem));
+        }
+        let guard = self.inner.lock();
+        IrqSpinLockGuard { guard: Some(guard), restore_interrupts: flags & (1 << 9) != 0 }
+    }
+    pub fn try_lock(&self) -> Option<IrqSpinLockGuard<'_, T>> {
+        let flags: u64;
+        unsafe {
+            core::arch::asm!("pushfq", "pop {}", "cli", out(reg) flags, options(nomem));
+        }
+        match self.inner.try_lock() {
+            Some(guard) => Some(IrqSpinLockGuard { guard: Some(guard), restore_interrupts: flags & (1 << 9) != 0 }),
+            None => {
+                if flags & (1 << 9) != 0 { unsafe { core::arch::asm!("sti", options(nomem, nostack)); } }
+                None
+            }
+        }
+    }
+}
+pub struct IrqSpinLockGuard<'a, T: ?Sized> {
+    guard: Option<SpinLockGuard<'a, T>>,
+    restore_interrupts: bool,
+}
+impl<T: ?Sized> Deref for IrqSpinLockGuard<'_, T> {
+    type Target = T;
+    fn deref(&self) -> &T { self.guard.as_ref().expect("lock guard present") }
+}
+impl<T: ?Sized> DerefMut for IrqSpinLockGuard<'_, T> {
+    fn deref_mut(&mut self) -> &mut T { self.guard.as_mut().expect("lock guard present") }
+}
+impl<T: ?Sized> Drop for IrqSpinLockGuard<'_, T> {
+    fn drop(&mut self) {
+        drop(self.guard.take());
+        if self.restore_interrupts {
+            unsafe { core::arch::asm!("sti", options(nomem, nostack)); }
+        }
+    }
+}
