@@ -179,8 +179,8 @@ mod tests{
 pub const MAX_QUEUED_BATCHES:usize=8;
 pub const MAX_BATCH_BYTES:usize=4096;
 #[derive(Clone,Copy)]
-struct Batch{bytes:[u8;MAX_BATCH_BYTES],len:usize,fence:u64,ready:bool}
-impl Batch{const EMPTY:Self=Self{bytes:[0;MAX_BATCH_BYTES],len:0,fence:0,ready:false};}
+struct Batch{bytes:[u8;MAX_BATCH_BYTES],len:usize,fence:u64,ready:bool,submitted:bool}
+impl Batch{const EMPTY:Self=Self{bytes:[0;MAX_BATCH_BYTES],len:0,fence:0,ready:false,submitted:false};}
 pub struct CommandQueue{
  batches:[Batch;MAX_QUEUED_BATCHES],head:usize,tail:usize,count:usize,
  next_fence:u64,completed_fence:u64,next_sequence:u64,
@@ -196,7 +196,7 @@ impl CommandQueue{
   let next_sequence=self.next_sequence.checked_add(summary.commands as u64).ok_or(VgpuError::InvalidSequence)?;
   mark_batch_resources(bytes,fence,resources)?;
   let batch=&mut self.batches[self.tail];batch.bytes[..bytes.len()].copy_from_slice(bytes);
-  batch.len=bytes.len();batch.fence=fence;batch.ready=true;
+  batch.len=bytes.len();batch.fence=fence;batch.ready=true;batch.submitted=false;
   self.tail=(self.tail+1)%MAX_QUEUED_BATCHES;self.count+=1;
   self.next_fence=next_fence;self.next_sequence=next_sequence;
   Ok(fence)
@@ -211,10 +211,29 @@ impl CommandQueue{
   if self.count==0{return Err(VgpuError::InvalidFence);}
   let b=&mut self.batches[self.head];
   if !b.ready||b.fence!=fence{return Err(VgpuError::InvalidFence);}
-  b.ready=false;b.len=0;b.fence=0;self.head=(self.head+1)%MAX_QUEUED_BATCHES;
+  b.ready=false;b.submitted=false;b.len=0;b.fence=0;self.head=(self.head+1)%MAX_QUEUED_BATCHES;
   self.count-=1;self.completed_fence=fence;Ok(())
  }
- pub fn completed_fence(&self)->u64{self.completed_fence}
+
+ /// Submit the oldest batch to a backend exactly once.
+ pub fn dispatch_next(&mut self,backend:&mut impl Backend)->Result<bool,VgpuError>{
+  if self.count==0{return Ok(false);}
+  let batch=&mut self.batches[self.head];
+  if !batch.ready||batch.submitted{return Ok(false);}
+  backend.submit(batch.fence,&batch.bytes[..batch.len])?;
+  batch.submitted=true;Ok(true)
+ }
+ /// Retire every in-order batch covered by a backend completion watermark.
+ pub fn retire_through(&mut self,completed:u64)->Result<usize,VgpuError>{
+  let mut retired=0;
+  while self.count>0{
+   let fence=self.batches[self.head].fence;
+   if fence>completed{break;}
+   self.complete(fence)?;retired+=1;
+  }
+  Ok(retired)
+ }
+\n pub fn completed_fence(&self)->u64{self.completed_fence}
  pub fn pending_batches(&self)->usize{self.count}
  /// Drop all queued work after device loss. Old resource handles are invalidated.
  pub fn reset(&mut self,resources:&mut ResourceTable){
@@ -340,4 +359,49 @@ pub trait Backend{
  fn poll_completed(&mut self)->Result<Option<u64>,VgpuError>;
  fn reset(&mut self)->Result<Capabilities,VgpuError>;
  fn shutdown(&mut self);
+}
+
+/// Owns the negotiated backend, bounded queue, resources, and reset generation.
+pub struct VgpuDevice<B:Backend>{
+ backend:B,caps:Option<Capabilities>,resources:ResourceTable,queue:CommandQueue,
+ ready:bool,generation:u32,
+}
+impl<B:Backend> VgpuDevice<B>{
+ pub const fn new(backend:B,resource_budget:u64)->Self{
+  Self{backend,caps:None,resources:ResourceTable::new(resource_budget),queue:CommandQueue::new(),ready:false,generation:1}
+ }
+ pub fn initialize(&mut self)->Result<Capabilities,VgpuError>{
+  let caps=self.backend.initialize()?;
+  if caps.abi_major!=ABI_MAJOR{return Err(VgpuError::AbiMismatch);}
+  if caps.max_resources==0||caps.max_command_bytes as usize<COMMAND_HEADER_BYTES{return Err(VgpuError::UnsupportedFeature);}
+  self.caps=Some(caps);self.ready=true;Ok(caps)
+ }
+ pub fn create_resource(&mut self,kind:ResourceKind,bytes:u64)->Result<ResourceHandle,VgpuError>{
+  if !self.ready{return Err(VgpuError::DeviceLost);}
+  self.resources.create(kind,bytes)
+ }
+ pub fn destroy_resource(&mut self,handle:ResourceHandle)->Result<(),VgpuError>{
+  self.resources.destroy(handle,self.queue.completed_fence())
+ }
+ pub fn submit(&mut self,commands:&[u8])->Result<u64,VgpuError>{
+  if !self.ready{return Err(VgpuError::DeviceLost);}
+  self.queue.submit(commands,&mut self.resources)
+ }
+ pub fn pump(&mut self)->Result<usize,VgpuError>{
+  if !self.ready{return Err(VgpuError::DeviceLost);}
+  let _=self.queue.dispatch_next(&mut self.backend)?;
+  let completed=self.backend.poll_completed()?.unwrap_or(self.queue.completed_fence());
+  self.queue.retire_through(completed)
+ }
+ pub fn reset(&mut self)->Result<Capabilities,VgpuError>{
+  self.ready=false;
+  let caps=self.backend.reset()?;
+  if caps.abi_major!=ABI_MAJOR{return Err(VgpuError::AbiMismatch);}
+  self.queue.reset(&mut self.resources);self.generation=self.generation.wrapping_add(1).max(1);
+  self.caps=Some(caps);self.ready=true;Ok(caps)
+ }
+ pub fn capabilities(&self)->Option<Capabilities>{self.caps}
+ pub fn generation(&self)->u32{self.generation}
+ pub fn backend_kind(&self)->BackendKind{self.backend.kind()}
+ pub fn shutdown(&mut self){self.ready=false;self.backend.shutdown();self.caps=None;}
 }
