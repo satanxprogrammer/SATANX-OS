@@ -52,6 +52,71 @@ impl Rect {
     }
 }
 
+/// Borrowed ARGB surface used by the window compositor. The backing pixels
+/// remain owned by the caller, so creating a view never allocates.
+pub struct Surface<'a> {
+    pixels: &'a [u32],
+    width: u64,
+    height: u64,
+    stride: usize,
+}
+
+impl<'a> Surface<'a> {
+    pub fn new(pixels: &'a [u32], width: u64, height: u64, stride: usize) -> Option<Self> {
+        let row = usize::try_from(width).ok()?;
+        let rows = usize::try_from(height).ok()?;
+        if stride < row { return None; }
+        let required = stride.checked_mul(rows)?;
+        if pixels.len() < required { return None; }
+        Some(Self { pixels, width, height, stride })
+    }
+
+    /// Composite this surface into a caller-owned framebuffer. Destination
+    /// coordinates may be negative; both source and destination are clipped.
+    /// Returns the exact destination damage rectangle, or None for invalid or
+    /// fully off-screen surfaces.
+    pub fn blit(
+        &self,
+        target: &mut [u32],
+        target_width: u64,
+        target_height: u64,
+        target_stride: usize,
+        dest_x: i64,
+        dest_y: i64,
+    ) -> Option<Rect> {
+        let tw = usize::try_from(target_width).ok()?;
+        let th = usize::try_from(target_height).ok()?;
+        if target_stride < tw || target_stride.checked_mul(th)? > target.len() {
+            return None;
+        }
+
+        let dx = dest_x as i128;
+        let dy = dest_y as i128;
+        let left = 0i128.max(-dx);
+        let top = 0i128.max(-dy);
+        let right = (self.width as i128).min(target_width as i128 - dx);
+        let bottom = (self.height as i128).min(target_height as i128 - dy);
+        if right <= left || bottom <= top { return None; }
+
+        let copy_width = usize::try_from(right - left).ok()?;
+        let source_x = usize::try_from(left).ok()?;
+        let source_y = usize::try_from(top).ok()?;
+        let target_x = usize::try_from(dx + left).ok()?;
+        let target_y = usize::try_from(dy + top).ok()?;
+        for row in 0..usize::try_from(bottom - top).ok()? {
+            let src = (source_y + row) * self.stride + source_x;
+            let dst = (target_y + row) * target_stride + target_x;
+            target[dst..dst + copy_width].copy_from_slice(&self.pixels[src..src + copy_width]);
+        }
+        Some(Rect {
+            x: u64::try_from(dx + left).ok()?,
+            y: u64::try_from(dy + top).ok()?,
+            width: u64::try_from(right - left).ok()?,
+            height: u64::try_from(bottom - top).ok()?,
+        })
+    }
+}
+
 /// Bounded dirty-region accumulator. It merges touching regions and safely
 /// falls back to one full-screen region when its fixed capacity is exhausted.
 pub struct DamageSet<const N: usize> {
@@ -126,6 +191,39 @@ impl<const N: usize> DamageSet<N> {
 #[cfg(test)]
 mod tests {
     use super::{DamageSet, Rect};
+
+    #[test]
+    fn surface_blit_copies_rows_and_preserves_target_stride_padding() {
+        let source = [1, 2, 3, 4, 5, 6];
+        let surface = super::Surface::new(&source, 3, 2, 3).unwrap();
+        let mut target = [0; 12];
+        let damage = surface.blit(&mut target, 4, 2, 6, 1, 0).unwrap();
+        assert_eq!(damage, Rect { x: 1, y: 0, width: 3, height: 2 });
+        assert_eq!(target, [0, 1, 2, 3, 0, 0, 0, 4, 5, 6, 0, 0]);
+    }
+
+    #[test]
+    fn surface_blit_clips_negative_origin() {
+        let source = [1, 2, 3, 4, 5, 6];
+        let surface = super::Surface::new(&source, 3, 2, 3).unwrap();
+        let mut target = [0; 4];
+        let damage = surface.blit(&mut target, 2, 2, 2, -1, 0).unwrap();
+        assert_eq!(damage, Rect { x: 0, y: 0, width: 2, height: 2 });
+        assert_eq!(target, [2, 3, 5, 6]);
+    }
+
+    #[test]
+    fn surface_rejects_invalid_stride_or_short_backing_storage() {
+        assert!(super::Surface::new(&[0; 4], 3, 2, 2).is_none());
+        assert!(super::Surface::new(&[0; 5], 3, 2, 3).is_none());
+    }
+
+    #[test]
+    fn surface_blit_returns_none_when_off_screen() {
+        let surface = super::Surface::new(&[1, 2, 3, 4], 2, 2, 2).unwrap();
+        let mut target = [0; 4];
+        assert!(surface.blit(&mut target, 2, 2, 2, 5, 5).is_none());
+    }
 
     #[test]
     fn clips_regions_to_screen_bounds() {
