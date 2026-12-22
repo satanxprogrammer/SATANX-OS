@@ -1187,18 +1187,23 @@ fn desktop_render_all(state:&desktop::Desktop) {
         task_x=task_x.saturating_add(48);
     }
     if state.launcher_open() {
-        let py=h.saturating_sub(330);
-        display_fill_round_rect(a,p,w,h,24,py+6,300,310,14,palette.shadow);
-        display_blend_round_rect(a,p,w,h,18,py,300,310,14,palette.surface,238);
-        display_fill_rect(a,p,w,h,18,py,300,38,palette.titlebar);
+        let py=h.saturating_sub(360);
+        display_fill_round_rect(a,p,w,h,24,py+6,300,350,14,palette.shadow);
+        display_blend_round_rect(a,p,w,h,18,py,300,350,14,palette.surface,238);
+        display_fill_round_rect(a,p,w,h,18,py,300,42,12,palette.titlebar);
+        display_fill_rect(a,p,w,h,18,py+30,300,12,palette.titlebar);
         display_draw_text(a,p,w,h,34,py+14,"APPLICATIONS",palette.accent);
-        let labels=["TERMINAL","FILES","WEB BROWSER","SETTINGS","SYSTEM MONITOR"];
-        for i in 0..5u64 {
-            let app=match i{0=>desktop::App::Terminal,1=>desktop::App::Files,2=>desktop::App::Browser,3=>desktop::App::Settings,_=>desktop::App::Monitor};
+        display_fill_round_rect(a,p,w,h,30,py+48,276,34,8,palette.surface_alt);
+        let query=if state.launcher_query().is_empty(){"SEARCH APPS..."}else{state.launcher_query()};
+        display_draw_text(a,p,w,h,42,py+58,query,palette.muted);
+        let (apps,count)=state.launcher_matches();
+        for i in 0..count {
+            let app=apps[i];
+            let yy=py+92+i as u64*46;
             let hot=state.hovered()==Some(desktop::HoverTarget::LauncherItem(app));
-            display_fill_round_rect(a,p,w,h,30,py+48+i*50,276,44,8,if hot{palette.accent_surface}else{palette.surface_alt});
-            desktop_draw_app_icon(a,p,w,h,40,py+58+i*50,24,i as u8,palette.accent);
-            display_draw_text(a,p,w,h,76,py+65+i*50,labels[i as usize],palette.text);
+            display_fill_round_rect(a,p,w,h,30,yy,276,40,8,if hot{palette.accent_surface}else{palette.surface_alt});
+            desktop_draw_app_icon(a,p,w,h,40,yy+8,24,app as u8-1,palette.accent);
+            display_draw_text(a,p,w,h,76,yy+13,app.title(),palette.text);
         }
     }
     present_framebuffer();
@@ -1623,7 +1628,22 @@ fn terminal_loop() -> ! {
         let mut input=serial_read_byte();
         if input.is_none() {
             if let Some(key)=keyboard::poll_event() {
-                if key.super_key && !key.extended {
+                if desktop_state.launcher_open() {
+                    if key.super_key && key.code==0x39 {
+                        let _=desktop_state.close_launcher();
+                        cursor_hide();desktop_render_all(&desktop_state);cursor_draw();
+                    } else if !key.alt && !key.super_key && !key.ctrl && key.code==0x01 {
+                        let _=desktop_state.close_launcher();
+                        cursor_hide();desktop_render_all(&desktop_state);cursor_draw();
+                    } else if !key.alt && !key.super_key && !key.ctrl {
+                        if let Some(byte)=key.ascii {
+                            let action=desktop_state.launcher_key(byte);
+                            if action!=desktop::DesktopAction::None {
+                                cursor_hide();desktop_render_all(&desktop_state);cursor_draw();
+                            }
+                        }
+                    }
+                } else if key.super_key && !key.extended {
                     match key.code {
                         0x02..=0x05 => {
                             let action=desktop_state.switch_workspace(key.code-0x02);
