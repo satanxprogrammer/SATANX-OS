@@ -131,8 +131,11 @@ pub fn validate_batch(bytes:&[u8],resources:&ResourceTable,first_sequence:u64)->
   match opcode{
    OP_NOP=>if payload!=0{return Err(VgpuError::InvalidCommandSize);},
    OP_CLEAR=>{
-    if payload!=8{return Err(VgpuError::InvalidCommandSize);}
+    if payload!=16{return Err(VgpuError::InvalidCommandSize);}
     let h=ResourceHandle(u64_at(bytes,offset+16).ok_or(VgpuError::CommandTruncated)?);
+    let _color=u32_at(bytes,offset+24).ok_or(VgpuError::CommandTruncated)?;
+    let reserved=u32_at(bytes,offset+28).ok_or(VgpuError::CommandTruncated)?;
+    if reserved!=0{return Err(VgpuError::UnsupportedFlags);}
     resources.validate(h,ResourceKind::RenderTarget)?;
    },
    OP_DRAW=>{
@@ -438,5 +441,62 @@ mod device_tests{
   let mut d=VgpuDevice::new(MockBackend{completed:0},1024);d.initialize().unwrap();
   let h=d.create_resource(ResourceKind::Buffer,32).unwrap();let old=d.generation();
   d.reset().unwrap();assert!(d.generation()>old);assert_eq!(d.destroy_resource(h),Err(VgpuError::StaleHandle));
+ }
+}
+
+/// CPU framebuffer backend. It implements bounded clear/present commands only;
+/// draw calls and shader execution remain explicitly unsupported.
+pub struct SoftwareFramebufferBackend<'a>{pixels:&'a mut [u32],width:u32,height:u32,stride:u32,completed:u64,initialized:bool}
+impl<'a> SoftwareFramebufferBackend<'a>{
+ pub fn new(pixels:&'a mut [u32],width:u32,height:u32,stride:u32)->Result<Self,VgpuError>{
+  let _=SoftwareSurface::new(pixels,width,height,stride)?;
+  Ok(Self{pixels,width,height,stride,completed:0,initialized:false})
+ }
+ fn caps()->Capabilities{Capabilities{abi_major:ABI_MAJOR,abi_minor:ABI_MINOR,acceleration:AccelerationClass::Software,max_width:16384,max_height:16384,max_resources:MAX_RESOURCES as u32,max_command_bytes:MAX_BATCH_BYTES as u32,feature_bits:FEATURE_PRESENT|FEATURE_TIMELINE_FENCE}}
+}
+impl Backend for SoftwareFramebufferBackend<'_>{
+ fn kind(&self)->BackendKind{BackendKind::Software}
+ fn initialize(&mut self)->Result<Capabilities,VgpuError>{self.initialized=true;Ok(Self::caps())}
+ fn submit(&mut self,fence:u64,commands:&[u8])->Result<(),VgpuError>{
+  if !self.initialized{return Err(VgpuError::DeviceLost);}
+  let mut offset=0usize;
+  while offset<commands.len(){
+   let opcode=u16_at(commands,offset).ok_or(VgpuError::CommandTruncated)?;
+   let size=u32_at(commands,offset+4).ok_or(VgpuError::CommandTruncated)? as usize;
+   let end=offset.checked_add(size).ok_or(VgpuError::InvalidCommandSize)?;
+   if end>commands.len()||size<COMMAND_HEADER_BYTES{return Err(VgpuError::CommandTruncated);}
+   match opcode{
+    OP_NOP|OP_PRESENT=>{},
+    OP_CLEAR=>{
+     let color=u32_at(commands,offset+24).ok_or(VgpuError::CommandTruncated)?;
+     let mut surface=SoftwareSurface::new(self.pixels,self.width,self.height,self.stride)?;
+     surface.clear(color);
+    },
+    OP_DRAW=>return Err(VgpuError::UnsupportedFeature),
+    _=>return Err(VgpuError::UnknownOpcode),
+   }
+   offset=end;
+  }
+  self.completed=fence;Ok(())
+ }
+ fn poll_completed(&mut self)->Result<Option<u64>,VgpuError>{Ok(if self.completed==0{None}else{Some(self.completed)})}
+ fn reset(&mut self)->Result<Capabilities,VgpuError>{self.completed=0;self.initialized=true;Ok(Self::caps())}
+ fn shutdown(&mut self){self.initialized=false;}
+}
+
+#[cfg(test)]
+mod software_backend_tests{
+ use super::*;
+ #[test]fn command_queue_renders_clear_into_software_framebuffer(){
+  let mut pixels=[0u32;64];
+  let backend=SoftwareFramebufferBackend::new(&mut pixels,8,8,8).unwrap();
+  let mut device=VgpuDevice::new(backend,1024);device.initialize().unwrap();
+  let target=device.create_resource(ResourceKind::RenderTarget,256).unwrap();
+  let mut command=[0u8;32];command[0..2].copy_from_slice(&OP_CLEAR.to_le_bytes());
+  command[4..8].copy_from_slice(&32u32.to_le_bytes());command[8..16].copy_from_slice(&1u64.to_le_bytes());
+  command[16..24].copy_from_slice(&target.0.to_le_bytes());command[24..28].copy_from_slice(&0xff123456u32.to_le_bytes());
+  device.submit(&command).unwrap();assert_eq!(device.pump().unwrap(),1);
+  assert!(pixels.iter().all(|&pixel|pixel==0xff123456));
+  device.destroy_resource(target).unwrap();
  }
 }
