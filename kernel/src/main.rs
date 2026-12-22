@@ -207,6 +207,45 @@ fn display_fill_round_rect(
     }
 }
 
+fn display_blend_rect(
+    address:*mut u8,pitch:u64,width:u64,height:u64,
+    x:u64,y:u64,rect_width:u64,rect_height:u64,color:u32,alpha:u8,
+) {
+    if address.is_null(){return;}
+    let x0=x.min(width);let y0=y.min(height);
+    let x1=x.saturating_add(rect_width).min(width);
+    let y1=y.saturating_add(rect_height).min(height);
+    if x0>=x1||y0>=y1{return;}
+    let a=alpha as u32;let inverse=255-a;
+    for py in y0..y1 {for px in x0..x1 {
+        let offset=py*pitch+px*4;
+        let old=unsafe{read_volatile(address.add(offset as usize).cast::<u32>())};
+        let channel=|shift:u32|{
+            ((((color>>shift)&0xff)*a+((old>>shift)&0xff)*inverse)/255)<<shift
+        };
+        let mixed=channel(16)|channel(8)|channel(0);
+        unsafe{write_volatile(address.add(offset as usize).cast::<u32>(),mixed);}
+    }}
+}
+fn display_blend_round_rect(
+    address:*mut u8,pitch:u64,width:u64,height:u64,
+    x:u64,y:u64,rect_width:u64,rect_height:u64,radius:u64,color:u32,alpha:u8,
+) {
+    let radius=radius.min(rect_width/2).min(rect_height/2);
+    if radius==0 {display_blend_rect(address,pitch,width,height,x,y,rect_width,rect_height,color,alpha);return;}
+    for row in 0..rect_height {
+        let dy=if row<radius{radius-row}else if row>=rect_height-radius{row-(rect_height-radius-1)}else{0};
+        let mut inset=0u64;
+        if dy>0 {
+            let target=(radius*radius).saturating_sub(dy*dy);
+            while inset<radius&&(radius-inset)*(radius-inset)>target{inset+=1;}
+        }
+        if rect_width>inset*2 {
+            display_blend_rect(address,pitch,width,height,x+inset,y+row,rect_width-inset*2,1,color,alpha);
+        }
+    }
+}
+
 fn display_glyph(ch: u8) -> [u8; 7] {
     match ch.to_ascii_uppercase() {
         b'A' => [14,17,17,31,17,17,17], b'B' => [30,17,17,30,17,17,30],
@@ -747,7 +786,7 @@ fn desktop_render_theme(palette:desktop::Palette) {
     display_fill_rect(address,pitch,width,height,width/4,height/3,2,height/3,palette.border);
 
     // Top system bar.
-    display_fill_rect(address,pitch,width,height,0,0,width,38,palette.topbar);
+    display_blend_rect(address,pitch,width,height,0,0,width,38,palette.topbar,232);
     display_fill_rect(address,pitch,width,height,0,37,width,1,palette.border);
     display_draw_text(address,pitch,width,height,18,13,"SATANX",palette.accent);
     display_draw_text(address,pitch,width,height,116,13,"WORKSPACE",palette.muted);
@@ -766,7 +805,7 @@ fn desktop_render_theme(palette:desktop::Palette) {
     }
 
     // Left-side launcher rail.
-    display_fill_round_rect(address,pitch,width,height,18,62,58,height.saturating_sub(150),14,palette.surface);
+    display_blend_round_rect(address,pitch,width,height,18,62,58,height.saturating_sub(150),14,palette.surface,238);
     display_fill_rect(address,pitch,width,height,18,62,58,3,palette.accent);
     let rail_y = [86u64,146,206,266,326];
     let rail_colors = [palette.accent,0x007e_9bb8,0x007e_9bb8,0x007e_9bb8,0x007e_9bb8];
@@ -795,7 +834,7 @@ fn desktop_render_theme(palette:desktop::Palette) {
     // Bottom translucent-style dock and status area.
     let dock_w = 310u64;
     let dock_x = width/2-dock_w/2;
-    display_fill_round_rect(address,pitch,width,height,dock_x,height-66,dock_w,48,16,palette.dock);
+    display_blend_round_rect(address,pitch,width,height,dock_x,height-66,dock_w,48,16,palette.dock,210);
     for i in 0..5u64 {
         let x=dock_x+18+i*58;
         display_fill_rect(address,pitch,width,height,x,height-54,30,26,palette.surface_alt);
@@ -969,7 +1008,7 @@ fn desktop_render_all(state:&desktop::Desktop) {
     if state.launcher_open() {
         let py=h.saturating_sub(330);
         display_fill_round_rect(a,p,w,h,24,py+6,300,310,14,palette.shadow);
-        display_fill_round_rect(a,p,w,h,18,py,300,310,14,palette.surface);
+        display_blend_round_rect(a,p,w,h,18,py,300,310,14,palette.surface,238);
         display_fill_rect(a,p,w,h,18,py,300,38,palette.titlebar);
         display_draw_text(a,p,w,h,34,py+14,"APPLICATIONS",palette.accent);
         let labels=["TERMINAL","FILES","WEB BROWSER","SETTINGS","SYSTEM MONITOR"];
