@@ -1,15 +1,12 @@
-//! Early physical frame allocator with a bounded reclaim list.
+//! Physical frame allocator with a bounded reusable free list.
 //!
-//! Frames are 4 KiB aligned physical addresses. The allocator starts with a
-//! monotonic scan of Limine's usable regions and reuses explicitly released
-//! frames before consuming new ones. The fixed free-list capacity keeps this
-//! early boot allocator independent of heap allocation.
+//! The allocator manages complete 4 KiB frames from Limine usable regions.
+//! Released frames are reused before the monotonic region cursors advance.
 
 pub const FRAME_SIZE: u64 = 4096;
 pub const MAX_REGIONS: usize = 256;
 pub const FREE_LIST_CAPACITY: usize = 4096;
 
-/// Convert a physical address to its HHDM virtual address.
 #[inline]
 pub fn direct_map_address(hhdm_offset: u64, physical_address: u64) -> Option<u64> {
     hhdm_offset.checked_add(physical_address)
@@ -17,6 +14,7 @@ pub fn direct_map_address(hhdm_offset: u64, physical_address: u64) -> Option<u64
 
 #[derive(Clone, Copy)]
 struct Region {
+    start: u64,
     next: u64,
     end: u64,
 }
@@ -36,7 +34,8 @@ pub struct FrameAllocator {
 /// Clear one frame through the Limine higher-half direct map.
 ///
 /// # Safety
-/// The caller must ensure the supplied HHDM offset maps this physical frame.
+/// The caller must ensure the HHDM maps this physical frame and that no other
+/// owner is accessing it.
 pub unsafe fn zero_frame(hhdm_offset: u64, physical_address: u64) -> Result<(), &'static str> {
     if physical_address & (FRAME_SIZE - 1) != 0 {
         return Err("unaligned physical frame");
@@ -63,17 +62,13 @@ impl FrameAllocator {
         }
     }
 
-    /// Add a usable physical-memory range. Unaligned edges are excluded so
-    /// every returned address names a complete, page-aligned 4 KiB frame.
     pub fn add_region(&mut self, base: u64, length: u64) -> Result<(), &'static str> {
         if length == 0 {
             return Err("empty region");
         }
         let end = base.checked_add(length).ok_or("region overflow")?;
-        let aligned_start = base
-            .checked_add(FRAME_SIZE - 1)
-            .ok_or("alignment overflow")?
-            & !(FRAME_SIZE - 1);
+        let aligned_start = base.checked_add(FRAME_SIZE - 1)
+            .ok_or("alignment overflow")? & !(FRAME_SIZE - 1);
         let aligned_end = end & !(FRAME_SIZE - 1);
         if aligned_start >= aligned_end {
             return Ok(());
@@ -82,6 +77,7 @@ impl FrameAllocator {
             return Err("region capacity reached");
         }
         self.regions[self.region_count] = Region {
+            start: aligned_start,
             next: aligned_start,
             end: aligned_end,
         };
@@ -89,9 +85,8 @@ impl FrameAllocator {
         Ok(())
     }
 
-    /// Allocate a frame, preferring a previously released frame.
     pub fn allocate_frame(&mut self) -> Option<u64> {
-        if self.free_count != 0 {
+        if self.free_count > 0 {
             self.free_count -= 1;
             let frame = self.free_frames[self.free_count];
             self.free_frames[self.free_count] = 0;
@@ -110,20 +105,14 @@ impl FrameAllocator {
         None
     }
 
-    /// Return a previously allocated frame to the reusable pool.
-    ///
-    /// Frames outside configured regions, frames not yet handed out, and
-    /// duplicate releases are rejected. The free list is deliberately bounded;
-    /// callers must handle capacity errors rather than silently leak a frame.
+    /// Release a frame previously returned by this allocator.
     pub fn release_frame(&mut self, frame: u64) -> Result<(), &'static str> {
         if frame & (FRAME_SIZE - 1) != 0 {
             return Err("unaligned physical frame");
         }
-        let belongs_to_allocated_region = self.regions[..self.region_count]
-            .iter()
-            .any(|region| frame >= region.next.saturating_sub(region.next - region.end.min(region.next))
-                && frame < region.next && frame < region.end);
-        if !belongs_to_allocated_region {
+        let allocated_here = self.regions[..self.region_count].iter()
+            .any(|region| frame >= region.start && frame < region.next && frame < region.end);
+        if !allocated_here {
             return Err("frame was not allocated by this allocator");
         }
         if self.free_frames[..self.free_count].contains(&frame) {
@@ -137,10 +126,8 @@ impl FrameAllocator {
         Ok(())
     }
 
-    /// Number of not-yet-allocated frames, excluding reusable released frames.
     pub fn unallocated_frames(&self) -> u64 {
-        self.regions[..self.region_count]
-            .iter()
+        self.regions[..self.region_count].iter()
             .map(|region| (region.end - region.next) / FRAME_SIZE)
             .sum()
     }
@@ -149,11 +136,56 @@ impl FrameAllocator {
         self.unallocated_frames().saturating_add(self.free_count as u64)
     }
 
-    pub fn free_list_count(&self) -> usize {
-        self.free_count
+    pub fn free_list_count(&self) -> usize { self.free_count }
+    pub fn region_count(&self) -> usize { self.region_count }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn allocates_aligned_frames_and_exhausts_region() {
+        let mut allocator = FrameAllocator::new();
+        allocator.add_region(0x1003, FRAME_SIZE * 2).unwrap();
+        assert_eq!(allocator.allocate_frame(), Some(0x2000));
+        assert_eq!(allocator.allocate_frame(), Some(0x3000));
+        assert_eq!(allocator.allocate_frame(), None);
     }
 
-    pub fn region_count(&self) -> usize {
-        self.region_count
+    #[test]
+    fn released_frame_is_reused() {
+        let mut allocator = FrameAllocator::new();
+        allocator.add_region(0x1000, FRAME_SIZE * 2).unwrap();
+        let frame = allocator.allocate_frame().unwrap();
+        allocator.release_frame(frame).unwrap();
+        assert_eq!(allocator.allocate_frame(), Some(frame));
+    }
+
+    #[test]
+    fn rejects_duplicate_and_unallocated_release() {
+        let mut allocator = FrameAllocator::new();
+        allocator.add_region(0x1000, FRAME_SIZE * 2).unwrap();
+        assert_eq!(allocator.release_frame(0x1000), Err("frame was not allocated by this allocator"));
+        let frame = allocator.allocate_frame().unwrap();
+        allocator.release_frame(frame).unwrap();
+        assert_eq!(allocator.release_frame(frame), Err("frame already released"));
+    }
+
+    #[test]
+    fn rejects_unaligned_release() {
+        let mut allocator = FrameAllocator::new();
+        allocator.add_region(0x1000, FRAME_SIZE).unwrap();
+        assert_eq!(allocator.release_frame(0x1001), Err("unaligned physical frame"));
+    }
+
+    #[test]
+    fn counts_released_frames_as_available() {
+        let mut allocator = FrameAllocator::new();
+        allocator.add_region(0x1000, FRAME_SIZE * 3).unwrap();
+        let frame = allocator.allocate_frame().unwrap();
+        assert_eq!(allocator.available_frames(), 2);
+        allocator.release_frame(frame).unwrap();
+        assert_eq!(allocator.available_frames(), 3);
     }
 }
