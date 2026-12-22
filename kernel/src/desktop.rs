@@ -6,6 +6,9 @@ pub const WORKSPACES: u8 = 4;
 pub const TITLE_HEIGHT: u64 = 34;
 pub const BORDER: u64 = 1;
 
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub enum LayoutMode { Tiling, Floating }
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum App {
@@ -69,6 +72,7 @@ pub struct Desktop {
     count:usize,
     focused:Option<usize>,
     workspace:u8,
+    layout:LayoutMode,
     dragging:Option<usize>,
     resizing:Option<usize>,
     drag_offset:(u64,u64),
@@ -81,15 +85,49 @@ impl Desktop {
     pub const fn new(width:u64,height:u64)->Self {
         Self {
             windows:[Window::EMPTY;MAX_WINDOWS],count:0,focused:None,
-            workspace:0,dragging:None,drag_offset:(0,0),screen:(width,height),
+            workspace:0,layout:LayoutMode::Tiling,dragging:None,drag_offset:(0,0),screen:(width,height),
             cascade:0,launcher_open:false,resizing:None,resize_start:(0,0,0,0),
         }
     }
     pub fn windows(&self)->&[Window] { &self.windows[..self.count] }
     pub const fn workspace(&self)->u8 { self.workspace }
+    pub const fn layout(&self)->LayoutMode { self.layout }
     pub const fn launcher_open(&self)->bool { self.launcher_open }
     pub const fn focused_index(&self)->Option<usize> { self.focused }
 
+    fn reflow(&mut self) {
+        if self.layout!=LayoutMode::Tiling{return;}
+        let mut ids=[0usize;MAX_WINDOWS];let mut count=0usize;
+        for i in 0..self.count {
+            if self.windows[i].visible&&self.windows[i].workspace==self.workspace {
+                ids[count]=i;count+=1;
+            }
+        }
+        if count==0{return;}
+        let (sw,sh)=self.screen;
+        let x=8u64;let y=46u64;let gap=10u64;
+        let area_w=sw.saturating_sub(16);let area_h=sh.saturating_sub(116);
+        if count==1 {
+            self.windows[ids[0]].bounds=Rect{x,y,width:area_w,height:area_h};
+        } else {
+            let master_w=area_w*55/100;
+            self.windows[ids[0]].bounds=Rect{x,y,width:master_w.saturating_sub(gap/2),height:area_h};
+            let right_x=x+master_w+gap/2;
+            let right_w=area_w.saturating_sub(master_w+gap/2);
+            let stack_count=count-1;
+            let stack_gap=gap.saturating_mul(stack_count.saturating_sub(1) as u64);
+            let row_h=area_h.saturating_sub(stack_gap)/(stack_count as u64);
+            for slot in 0..stack_count {
+                let top=y+slot as u64*(row_h+gap);
+                let height=if slot+1==stack_count{y+area_h-top}else{row_h};
+                self.windows[ids[slot+1]].bounds=Rect{x:right_x,y:top,width:right_w,height};
+            }
+        }
+    }
+    pub fn toggle_layout(&mut self)->DesktopAction {
+        self.layout=if self.layout==LayoutMode::Tiling{LayoutMode::Floating}else{LayoutMode::Tiling};
+        self.reflow();DesktopAction::Redraw
+    }
     fn focus(&mut self,index:usize) {
         if let Some(old)=self.focused { self.windows[old].focused=false; }
         self.focused=Some(index);
@@ -101,6 +139,7 @@ impl Desktop {
             self.windows[self.count-1]=win;
             self.focused=Some(self.count-1);
         }
+        self.reflow();
     }
     pub fn open(&mut self,app:App)->DesktopAction {
         if let Some(i)=self.windows[..self.count].iter().position(|w|w.app==app&&w.workspace==self.workspace) {
@@ -127,9 +166,11 @@ impl Desktop {
         self.windows[i].focused=false;
         self.focused=None;
         self.dragging=None;
+        self.resizing=None;
         if let Some(next)=(0..self.count).rev().find(|n|self.windows[*n].visible&&self.windows[*n].workspace==self.workspace) {
             self.focused=Some(next);self.windows[next].focused=true;
         }
+        self.reflow();
         DesktopAction::Redraw
     }
     pub fn focus_next(&mut self)->DesktopAction {
@@ -152,6 +193,7 @@ impl Desktop {
             let next=i.min(self.count-1); self.focused=Some(next);
             self.windows[next].focused=true;
         }
+        self.reflow();
         DesktopAction::Redraw
     }
     pub fn switch_workspace(&mut self,workspace:u8)->DesktopAction {
@@ -161,10 +203,12 @@ impl Desktop {
         if let Some(i)=(0..self.count).rev().find(|i|self.windows[*i].visible&&self.windows[*i].workspace==workspace) {
             self.focused=Some(i); self.windows[i].focused=true;
         }
+        self.reflow();
         DesktopAction::WorkspaceChanged(workspace)
     }
     pub fn toggle_maximize(&mut self)->DesktopAction {
         let Some(i)=self.focused else{return DesktopAction::None};
+        self.layout=LayoutMode::Floating;
         let (sw,sh)=self.screen;
         let win=&mut self.windows[i];
         if win.maximized {
@@ -210,6 +254,7 @@ impl Desktop {
             if !win.maximized
                 && x>=win.bounds.x+win.bounds.width.saturating_sub(18)
                 && y>=win.bounds.y+win.bounds.height.saturating_sub(18) {
+                self.layout=LayoutMode::Floating;
                 self.resizing=Some(i);
                 self.resize_start=(x,y,win.bounds.width,win.bounds.height);
                 return DesktopAction::Redraw;
@@ -225,6 +270,7 @@ impl Desktop {
                     return self.minimize_focused();
                 }
                 if !win.maximized {
+                    self.layout=LayoutMode::Floating;
                     self.dragging=Some(i);
                     self.drag_offset=(x-win.bounds.x,y-win.bounds.y);
                 }
@@ -256,7 +302,17 @@ impl Desktop {
         w.bounds.x=nx;w.bounds.y=ny;DesktopAction::Redraw
     }
     pub fn pointer_up(&mut self)->DesktopAction {
-        if self.dragging.take().is_some()||self.resizing.take().is_some(){DesktopAction::Redraw}else{DesktopAction::None}
+        let dragged=self.dragging.take().is_some();
+        let resized=self.resizing.take().is_some();
+        if dragged {
+            if let Some(i)=self.focused {
+                let (sw,sh)=self.screen;let r=self.windows[i].bounds;
+                if r.x<=18 {self.windows[i].bounds=Rect{x:8,y:46,width:sw/2-12,height:sh.saturating_sub(116)};}
+                else if r.x+r.width>=sw.saturating_sub(18) {self.windows[i].bounds=Rect{x:sw/2+4,y:46,width:sw/2-12,height:sh.saturating_sub(116)};}
+                else if r.y<=40 {self.windows[i].bounds=Rect{x:8,y:46,width:sw.saturating_sub(16),height:sh.saturating_sub(116)};self.windows[i].maximized=true;}
+            }
+        }
+        if dragged||resized{DesktopAction::Redraw}else{DesktopAction::None}
     }
     pub fn key(&mut self,key:u8)->DesktopAction {
         match key.to_ascii_lowercase() {
@@ -267,6 +323,7 @@ impl Desktop {
             b'b'=>self.open(App::Browser),b's'=>self.open(App::Settings),
             b'm'=>self.open(App::Monitor),b'x'=>self.close_focused(),
             b'z'=>self.toggle_maximize(),b'h'=>{self.launcher_open=false;DesktopAction::Redraw},
+            b'g'=>self.toggle_layout(),
             _=>DesktopAction::None,
         }
     }
@@ -305,6 +362,17 @@ mod tests {
         let r=d.windows()[0].bounds;
         d.pointer_down(r.x+100,r.y+12);d.pointer_move(600,300);d.pointer_up();
         assert_ne!(d.windows()[0].bounds.x,r.x);
+    }
+    #[test] fn tiling_layout_reflows_windows() {
+        let mut d=Desktop::new(1280,800);
+        d.open(App::Terminal);d.open(App::Files);
+        assert_eq!(d.layout(),LayoutMode::Tiling);
+        let a=d.windows()[0].bounds;let b=d.windows()[1].bounds;
+        assert!(a.x+a.width<=b.x);
+        d.toggle_layout();
+        assert_eq!(d.layout(),LayoutMode::Floating);
+        d.toggle_layout();
+        assert_eq!(d.layout(),LayoutMode::Tiling);
     }
     #[test] fn bottom_right_corner_resizes_window() {
         let mut d=Desktop::new(1280,800);d.open(App::Terminal);
