@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPO="satanxprogrammer/SATANX-OS"
-BOOT_RUN_ID="${SATANX_BOOT_RUN_ID:-51087798838}"
+BOOT_RUN_ID="${SATANX_BOOT_RUN_ID:-}"
 ARTIFACT_NAME="satanx-os-boot-and-debug-evidence"
 ISO="${1:-$PWD/satanx-os.iso}"
 HTTP_PORT="${SATANX_NOVNC_PORT:-6080}"
@@ -16,7 +16,15 @@ if [[ ! -f "$ISO" ]]; then
     echo "Download satanx-os.iso from the SATANX-OS Actions artifact and retry." >&2
     exit 1
   fi
-  echo "Downloading the verified SATANX-OS boot artifact from run $BOOT_RUN_ID..."
+  if [[ -z "$BOOT_RUN_ID" ]]; then
+    BOOT_RUN_ID="$(gh run list --repo "$REPO" --workflow kernel.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')"
+  fi
+  if [[ -z "$BOOT_RUN_ID" || "$BOOT_RUN_ID" == "null" ]]; then
+    echo "Could not find a successful kernel-build run on main." >&2
+    echo "Set SATANX_BOOT_RUN_ID to a successful run ID and retry." >&2
+    exit 1
+  fi
+  echo "Downloading the latest successful SATANX-OS boot artifact from run $BOOT_RUN_ID..."
   mkdir -p .codespace-artifact
   gh run download "$BOOT_RUN_ID" --repo "$REPO" --name "$ARTIFACT_NAME" --dir .codespace-artifact
   if [[ ! -f .codespace-artifact/satanx-os.iso ]]; then
