@@ -121,14 +121,12 @@ jobs:
       - name: Boot ISO through UEFI firmware in QEMU
         run: |
           test -f /usr/share/OVMF/OVMF_CODE.fd
-          test -f /usr/share/OVMF/OVMF_VARS.fd
-          cp /usr/share/OVMF/OVMF_VARS.fd ovmf-vars.fd
           set +e
           printf 'uname\\r\\nmem\\r\\n' | timeout 10s qemu-system-x86_64 \\
             -machine q35 -m 512M -smp 2 \\
-            -drive if=pflash,format=raw,unit=0,readonly=on,file=/usr/share/OVMF/OVMF_CODE.fd \\
-            -drive if=pflash,format=raw,unit=1,file=ovmf-vars.fd \\
-            -cdrom satanx-os.iso -boot d \\
+            -drive if=pflash,unit=0,format=raw,file=/usr/share/OVMF/OVMF_CODE.fd,readonly=on \\
+            -net none -cdrom satanx-os.iso \\
+            -debugcon file:ovmf-debug.log -global isa-debugcon.iobase=0x402 \\
             -display none -serial stdio -monitor none \\
             -no-reboot -no-shutdown > qemu-uefi-serial.log 2>&1
           qemu_status=$?
