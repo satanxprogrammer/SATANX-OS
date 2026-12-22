@@ -29,6 +29,11 @@ jobs:
           rustc --edition=2024 --test kernel/src/memory.rs -o /tmp/satanx-memory-tests
           /tmp/satanx-memory-tests
 
+      - name: Test kernel synchronization primitives
+        run: |
+          rustc --edition=2024 --test kernel/src/sync.rs -o /tmp/satanx-sync-tests
+          /tmp/satanx-sync-tests
+
       - name: Test VGPU ABI and command validator
         run: |
           rustc --edition=2024 --test kernel/src/vgpu.rs -o /tmp/satanx-vgpu-tests
