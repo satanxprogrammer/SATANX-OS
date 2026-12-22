@@ -53,7 +53,7 @@ pub enum VgpuError{
  ResourceTableFull,ResourceBudgetExceeded,ResourceBusy,InvalidResourceSize,
  CommandTooLarge,CommandTruncated,TooManyCommands,UnknownOpcode,
  InvalidCommandSize,InvalidSequence,UnsupportedFlags,WrongResourceKind,
- InvalidDrawCount,
+ InvalidDrawCount,QueueFull,InvalidFence,
 }
 
 pub struct ResourceTable{entries:[Resource;MAX_RESOURCES],budget:u64,used:u64}
@@ -167,4 +167,71 @@ mod tests{
  #[test]fn validates_nop_batch(){let b=command(OP_NOP,1,&[]);assert_eq!(validate_batch(b.as_slice(),&ResourceTable::new(0),1).unwrap(),ValidationSummary{commands:1,last_sequence:1});}
  #[test]fn rejects_bad_sequence(){let b=command(OP_NOP,2,&[]);assert_eq!(validate_batch(b.as_slice(),&ResourceTable::new(0),1),Err(VgpuError::InvalidSequence));}
  #[test]fn rejects_unknown_opcode(){let b=command(99,1,&[]);assert_eq!(validate_batch(b.as_slice(),&ResourceTable::new(0),1),Err(VgpuError::UnknownOpcode));}
+}
+
+pub const MAX_QUEUED_BATCHES:usize=8;
+pub const MAX_BATCH_BYTES:usize=4096;
+#[derive(Clone,Copy)]
+struct Batch{bytes:[u8;MAX_BATCH_BYTES],len:usize,fence:u64,ready:bool}
+impl Batch{const EMPTY:Self=Self{bytes:[0;MAX_BATCH_BYTES],len:0,fence:0,ready:false};}
+pub struct CommandQueue{
+ batches:[Batch;MAX_QUEUED_BATCHES],head:usize,tail:usize,count:usize,
+ next_fence:u64,completed_fence:u64,next_sequence:u64,
+}
+impl CommandQueue{
+ pub const fn new()->Self{Self{batches:[Batch::EMPTY;MAX_QUEUED_BATCHES],head:0,tail:0,count:0,next_fence:1,completed_fence:0,next_sequence:1}}
+ pub fn submit(&mut self,bytes:&[u8],resources:&mut ResourceTable)->Result<u64,VgpuError>{
+  if self.count==MAX_QUEUED_BATCHES{return Err(VgpuError::QueueFull);}
+  if bytes.len()>MAX_BATCH_BYTES{return Err(VgpuError::CommandTooLarge);}
+  let summary=validate_batch(bytes,resources,self.next_sequence)?;
+  let fence=self.next_fence;
+  mark_batch_resources(bytes,fence,resources)?;
+  let batch=&mut self.batches[self.tail];batch.bytes[..bytes.len()].copy_from_slice(bytes);
+  batch.len=bytes.len();batch.fence=fence;batch.ready=true;
+  self.tail=(self.tail+1)%MAX_QUEUED_BATCHES;self.count+=1;
+  self.next_fence=self.next_fence.checked_add(1).ok_or(VgpuError::InvalidFence)?;
+  self.next_sequence=self.next_sequence.checked_add(summary.commands as u64).ok_or(VgpuError::InvalidSequence)?;
+  Ok(fence)
+ }
+ /// Backend obtains the oldest validated batch and submits it to its device.
+ pub fn next_submission(&self)->Option<(u64,&[u8])>{
+  if self.count==0{return None;}let b=&self.batches[self.head];
+  if !b.ready{return None;}Some((b.fence,&b.bytes[..b.len]))
+ }
+ /// Retire only the oldest in-order batch after backend completion is confirmed.
+ pub fn complete(&mut self,fence:u64)->Result<(),VgpuError>{
+  if self.count==0{return Err(VgpuError::InvalidFence);}
+  let b=&mut self.batches[self.head];
+  if !b.ready||b.fence!=fence{return Err(VgpuError::InvalidFence);}
+  b.ready=false;b.len=0;b.fence=0;self.head=(self.head+1)%MAX_QUEUED_BATCHES;
+  self.count-=1;self.completed_fence=fence;Ok(())
+ }
+ pub fn completed_fence(&self)->u64{self.completed_fence}
+ pub fn pending_batches(&self)->usize{self.count}
+ /// Drop all queued work after device loss. Old resource handles are invalidated.
+ pub fn reset(&mut self,resources:&mut ResourceTable){
+  for b in &mut self.batches{*b=Batch::EMPTY;}
+  self.head=0;self.tail=0;self.count=0;
+  self.completed_fence=self.next_fence.saturating_sub(1);
+  self.next_sequence=1;
+  resources.reset();
+ }
+}
+fn mark_batch_resources(bytes:&[u8],fence:u64,resources:&mut ResourceTable)->Result<(),VgpuError>{
+ let mut offset=0usize;
+ while offset<bytes.len(){
+  let opcode=u16_at(bytes,offset).ok_or(VgpuError::CommandTruncated)?;
+  let size=u32_at(bytes,offset+4).ok_or(VgpuError::CommandTruncated)? as usize;
+  match opcode{
+   OP_CLEAR|OP_PRESENT=>{let h=ResourceHandle(u64_at(bytes,offset+16).ok_or(VgpuError::CommandTruncated)?);resources.mark_used(h,fence)?;},
+   OP_DRAW=>{
+    let p=ResourceHandle(u64_at(bytes,offset+16).ok_or(VgpuError::CommandTruncated)?);
+    let b=ResourceHandle(u64_at(bytes,offset+24).ok_or(VgpuError::CommandTruncated)?);
+    resources.mark_used(p,fence)?;resources.mark_used(b,fence)?;
+   },
+   _=>{},
+  }
+  offset=offset.checked_add(size).ok_or(VgpuError::InvalidCommandSize)?;
+ }
+ Ok(())
 }
