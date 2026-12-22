@@ -15,6 +15,7 @@ mod paging;
 mod scheduler;
 mod vgpu;
 mod pci;
+mod keyboard;
 
 const COM1: u16 = 0x3F8;
 const LIMINE_COMMON_MAGIC_0: u64 = 0xc7b1_dd30_df4c_8b88;
@@ -669,7 +670,8 @@ fn run_software_graphics_demo(){
  let Some(pixel_count)=(fb.pitch/4).checked_mul(fb.height).and_then(|n|usize::try_from(n).ok()) else{
   serial_write("Software renderer: framebuffer size overflow\n");return;
  };
- if pixel_count>isize::MAX as usize/core::mem::size_of::<u32>(){serial_write("Software renderer: framebuffer exceeds addressable slice size\n");return;}\n let pixels=unsafe{core::slice::from_raw_parts_mut(fb.address.cast::<u32>(),pixel_count)};
+ if pixel_count>isize::MAX as usize/core::mem::size_of::<u32>(){serial_write("Software renderer: framebuffer exceeds addressable slice size\n");return;}
+ let pixels=unsafe{core::slice::from_raw_parts_mut(fb.address.cast::<u32>(),pixel_count)};
  match vgpu::SoftwareSurface::new(pixels,width,height,stride){
   Ok(mut surface)=>{
    surface.clear(0xff101827);
@@ -796,7 +798,7 @@ fn terminal_loop() -> ! {
     serial_write("\nSATANX-OS terminal 0.1.0\nType 'help' for commands.\n");
     serial_write("satanx> ");
     loop {
-        if let Some(byte) = serial_read_byte() {
+        if let Some(byte) = serial_read_byte().or_else(keyboard::poll_char) {
             match byte {
                 b'\r' | b'\n' => {
                     serial_write("\n");
