@@ -922,6 +922,24 @@ fn desktop_panel_render(panel:u8) {
     display_draw_text(a,p,w,h,x+24,y+118,"MOUSE INPUT: PS/2 POLLING",0x00d0_dbea);
     display_draw_text(a,p,w,h,x+24,y+154,"VGPU: SOFTWARE FRAMEBUFFER",0x008b_a3ba);
 }
+fn desktop_update_clock(state:&desktop::Desktop) {
+    let address=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_ADDRESS))};
+    let width=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_WIDTH))};
+    let height=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_HEIGHT))};
+    let pitch=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_PITCH))};
+    if address.is_null()||width<700||height<38{return;}
+    let x=width.saturating_sub(600);
+    display_blend_rect(address,pitch,width,height,x,0,160,38,state.palette().topbar,232);
+    let uptime=timer::ticks()/timer::TICK_HZ;
+    let minutes=(uptime/60)%100;let seconds=uptime%60;
+    let mut clock=*b"UP 00:00";
+    clock[3]=b'0'+(minutes/10) as u8;clock[4]=b'0'+(minutes%10) as u8;
+    clock[6]=b'0'+(seconds/10) as u8;clock[7]=b'0'+(seconds%10) as u8;
+    let clock_text=core::str::from_utf8(&clock).unwrap_or("UP --:--");
+    display_draw_text(address,pitch,width,height,x,13,clock_text,state.palette().muted);
+    present_framebuffer_rect(x,0,160,38);
+}
+
 fn desktop_render_all(state:&desktop::Desktop) {
     let palette=state.palette();
     desktop_render_theme(palette);
@@ -1404,9 +1422,15 @@ fn terminal_loop() -> ! {
         unsafe { read_volatile(core::ptr::addr_of!(DISPLAY_WIDTH)) },
         unsafe { read_volatile(core::ptr::addr_of!(DISPLAY_HEIGHT)) },
     );
+    let mut last_clock_second=timer::ticks()/timer::TICK_HZ;
     serial_write("\nSATANX-OS terminal 0.1.0\nType 'help' for commands.\n");
     serial_write("satanx> ");
     loop {
+        let clock_second=timer::ticks()/timer::TICK_HZ;
+        if clock_second!=last_clock_second {
+            last_clock_second=clock_second;
+            desktop_update_clock(&desktop_state);
+        }
         if let Some(event) = mouse::poll() {
             if event.dx != 0 || event.dy != 0 {
                 cursor_move(event.dx, event.dy);
