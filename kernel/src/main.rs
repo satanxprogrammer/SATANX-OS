@@ -11,7 +11,7 @@ mod heap;
 mod interrupts;
 mod timer;
 mod sync;
-mod paging;
+mod paging;\nmod scheduler;
 
 const COM1: u16 = 0x3F8;
 const LIMINE_COMMON_MAGIC_0: u64 = 0xc7b1_dd30_df4c_8b88;
@@ -532,7 +532,7 @@ fn execute_command(line: &str, cwd: &mut [u8; 96], cwd_len: &mut usize) {
                 }
             } else { serial_write("HHDM unavailable\\n"); }
         },
-        "timer" => {
+        "schedtest" => run_scheduler_self_test(),\n        "timer" => {
             serial_write("PIT ticks: ");
             serial_write_u64(timer::ticks());
             serial_write(" uptime-ms: ");
@@ -627,7 +627,27 @@ fn execute_command(line: &str, cwd: &mut [u8; 96], cwd_len: &mut usize) {
     }
 }
 
-fn terminal_loop() -> ! {
+
+fn scheduler_demo_task(state:&mut [u8; scheduler::TASK_STATE_BYTES])->scheduler::TaskStep{
+ state[0]=state[0].saturating_add(1);
+ serial_write("[sched] task quantum ");serial_write_u64(state[0] as u64);serial_write("\\n");
+ if state[0]>=3{scheduler::TaskStep::Complete}else{scheduler::TaskStep::Yield}
+}
+fn run_scheduler_self_test(){
+ let state=[0u8;scheduler::TASK_STATE_BYTES];
+ match scheduler::spawn(scheduler_demo_task,state){
+  Ok(id)=>{
+   serial_write("Scheduler: spawned task ");serial_write_u64(id as u64);serial_write("\\n");
+   let ran=scheduler::run_until_idle(16);let stats=scheduler::stats();
+   serial_write("Scheduler: quanta=");serial_write_u64(ran as u64);
+   serial_write(" dispatches=");serial_write_u64(stats.dispatches);
+   serial_write(" completed=");serial_write_u64(stats.completed);
+   serial_write(" ready=");serial_write_u64(stats.ready);serial_write("\\n");
+  }
+  Err(error)=>{serial_write("Scheduler: spawn failed: ");serial_write(error);serial_write("\\n");}
+ }
+}
+\nfn terminal_loop() -> ! {
     let mut line = [0u8; LINE_CAPACITY];
     let mut length = 0usize;
     let mut cwd = [0u8; 96]; cwd[0] = 47; let mut cwd_len = 1usize;
