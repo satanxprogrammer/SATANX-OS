@@ -42,6 +42,36 @@ A checked box means repository code exists; it does not imply the whole operatin
 - [x] Boot-test the UEFI path separately in QEMU/OVMF (GPT EFI System Partition boot reaches the kernel, initializes 1280x800 framebuffer, validates all 37 memory-map entries, and passes COM1 `uname`/`mem` commands in CI)
 - [ ] Boot and input/display smoke tests in VMware and VirtualBox (manual procedure: [docs/VM_TESTING.md](VM_TESTING.md); not yet run)
 
+## Priority order
+
+The implementation order is intentionally desktop-first:
+
+1. Finish the graphical desktop and its interaction model before moving to the remaining kernel/VGPU checklist.
+2. Complete the remaining Stage 2 kernel services.
+3. Complete Stage 3 VGPU, graphics-device backends, and low-memory desktop support.
+4. Complete Stage 4 userspace and system platform.
+5. Build the full core application suite, including a real browser, on top of the completed userspace and graphics APIs.
+6. Complete Stage 5 Java/LWJGL/OpenGL and Minecraft compatibility work.
+
+A desktop mockup, placeholder application panel, or static framebuffer scene does not satisfy the desktop milestone. The desktop is complete only when it has a real window server/compositor, usable keyboard and pointer input, working window management, persistent settings, and a coherent default shell. Applications are complete only when their underlying services work; a browser requires a network stack, TLS, HTML/CSS layout, JavaScript runtime, storage, and a functional tab/navigation UI.
+
+## Stage 1.5 — desktop-first completion (highest current priority)
+
+- [ ] Replace direct-to-framebuffer drawing with a reusable graphics surface/backbuffer and damage-based redraw.
+- [ ] Add a scalable font and icon pipeline with readable typography at multiple display scales.
+- [ ] Add a coherent theme system, rounded surfaces, spacing, shadows, focus states, and responsive layouts.
+- [ ] Complete pointer support: movement, buttons, wheel, cursor themes, and USB HID fallback.
+- [ ] Complete keyboard event handling, modifier state, shortcuts, focus navigation, and text input.
+- [ ] Implement a retained window manager: focus, stacking, dragging, resizing, minimize, maximize, close, snapping, and multiple workspaces.
+- [ ] Implement compositor and frame scheduling; add animations only after stable rendering and input.
+- [ ] Complete shell: launcher/search, dock/taskbar, status panel, clock, notifications, quick settings, and workspace switcher.
+- [ ] Add configurable themes, layouts, keybindings, panels, widgets, and accessibility/display scaling.
+- [ ] Add responsive low-memory mode and verify the desktop at 512 MiB.
+- [ ] Add automated rendering/model tests and repeatable QEMU/noVNC interaction tests.
+- [ ] Manually verify mouse, keyboard, display scaling, and recovery in VMware and VirtualBox.
+
+Current prototype components (framebuffer scene, polling PS/2 input, and initial window-state model) are foundations only. They do not count as completed desktop features until the above behavior is integrated and tested.
+
 ## Stage 2 — minimum kernel services
 
 - [ ] Physical page allocator
@@ -88,6 +118,19 @@ The VGPU is SATANX-OS's own graphics API, resource model, and command/runtime la
 - [ ] Developer, diagnostics, privacy, and system-administration tools
 - [ ] Authorized penetration-testing toolkit with clear permission boundaries
 - [ ] SATANX compiler/tooling as an optional supported development environment
+
+## Stage 4.5 — core applications (after userspace)
+
+- [ ] Native terminal emulator with PTY/process integration, tabs, scrollback, fonts, and copy/paste.
+- [ ] File manager with real filesystem mounts, navigation, search, file operations, and removable media.
+- [ ] Settings application backed by persistent system configuration.
+- [ ] System monitor backed by process, memory, CPU, storage, network, and GPU telemetry.
+- [ ] Text editor, archive utility, image viewer, calculator, and system updater.
+- [ ] Browser shell with tabs, address/search bar, history, bookmarks, downloads, permissions, and privacy controls.
+- [ ] Browser networking: DNS, TCP/IP, TLS certificate validation, HTTP/1.1 and HTTP/2 as feasible.
+- [ ] Browser engine: HTML parsing, CSS layout/painting, accessibility tree, JavaScript runtime, cookies, cache, and origin isolation.
+- [ ] Browser security: sandboxed renderer/process model, same-origin policy, content security controls, safe downloads, and update process.
+- [ ] Automated app integration tests and real-site compatibility/security testing.
 
 ## Stage 5 — gaming and compatibility
 
