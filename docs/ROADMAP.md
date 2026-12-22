@@ -37,7 +37,7 @@ A checked box means repository code exists; it does not imply the whole operatin
 - [x] Initial framebuffer clear and boot splash accent
 - [x] Limine bootloader integration and bootable image
 - [x] Validate bootloader handoff in QEMU
-- [x] Capture and validate every memory-map region (type, base, length, overflow, ordering, overlap, and full-entry count checked in BIOS QEMU CI)
+- [x] Capture and validate every memory-map region (type, base, length, overflow, ordering, overlap, and full-entry count checked in BIOS and UEFI QEMU CI)
 - [x] Reproducible hybrid BIOS/UEFI ISO assembly in CI
 - [x] Boot-test the UEFI path separately in QEMU/OVMF (GPT EFI System Partition boot reaches the kernel, initializes 1280x800 framebuffer, validates all 37 memory-map entries, and passes COM1 `uname`/`mem` commands in CI)
 - [ ] Boot and input/display smoke tests in VMware and VirtualBox (manual procedure: [docs/VM_TESTING.md](VM_TESTING.md); not yet run)
