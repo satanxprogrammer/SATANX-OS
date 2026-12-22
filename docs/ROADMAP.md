@@ -8,12 +8,13 @@ A checked box means repository code exists; it does not imply the whole operatin
 - Polished, attractive default desktop experience inspired by Hyprland's tiling workflow.
 - Deep customization: themes, layouts, animations, keybindings, panels, widgets, and workflows.
 - Broad built-in development, administration, privacy, and cybersecurity toolkit, including authorized penetration-testing tools.
-- Long-term kernel and system software primarily in SATANX; Rust is temporary bootstrap technology.
+- **Rust is the primary implementation language** for the kernel, drivers, system services, compositor, and graphics stack. Use architecture-specific assembly only where required.
+- The SATANX programming language/compiler is a separate project; integrate its tooling and runtime as supported, but the OS does not wait for or require the SATANX compiler.
 - User-stated performance target: Minecraft Java Edition 1.20.1 at 100+ FPS, highest settings, within 512 MiB RAM. This is an unverified stretch target, not a demonstrated capability or guarantee. Preserve the target and validate it experimentally on specified hardware.
 
 ## Stage 0 — repository and kernel foundation
 
-- [x] Dedicated repository, workspace, and freestanding kernel crate
+- [x] Dedicated repository, Rust workspace, and freestanding kernel crate
 - [x] x86-64 kernel entry symbol
 - [x] Basic COM1 UART initialization and bounded serial writes
 - [x] Terminal panic path
@@ -52,24 +53,22 @@ A checked box means repository code exists; it does not imply the whole operatin
 
 A VGPU is an OS graphics interface and command/resource model. It cannot manufacture physical GPU hardware or hardware acceleration. The software renderer is not expected to deliver high-end 3D game performance.
 
-## Stage 4 — SATANX-native system
-
-- [ ] Define the kernel-facing SATANX ABI
-- [ ] Add freestanding target support to the SATANX compiler
-- [ ] Compile and link a minimal SATANX kernel module
-- [ ] Move kernel subsystems from bootstrap Rust into SATANX
-- [ ] Retain only the minimum necessary architecture-specific assembly
-
-## Stage 5 — platform and tools
+## Stage 4 — userspace and system platform
 
 - [ ] Process and userspace ABI
-- [ ] Package manager and reproducible system updates
 - [ ] Filesystem, networking, audio, and windowing
+- [ ] Package manager and reproducible system updates
+- [ ] Rust standard-library/runtime support appropriate to the OS ABI
 - [ ] Developer, diagnostics, privacy, and system-administration tools
 - [ ] Authorized penetration-testing toolkit with clear permission boundaries
+- [ ] Integrate SATANX compiler/tooling as an optional supported development environment
+
+## Stage 5 — gaming and compatibility
+
 - [ ] Java 17-compatible runtime
 - [ ] LWJGL platform integration
 - [ ] OpenGL compatibility layer required by Minecraft Java Edition 1.20.1
+- [ ] Hardware GPU drivers and acceleration for target devices
 - [ ] Validate Minecraft on real hardware
 
 ## Memory and performance requirements
