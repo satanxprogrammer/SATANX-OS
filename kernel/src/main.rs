@@ -425,6 +425,10 @@ fn print_help() {
     serial_write("  uname         Show kernel/platform information\n");
     serial_write("  version       Show OS version\n");
     serial_write("  mem           Show boot memory-map summary\n");
+    serial_write("  frames        Show physical frame allocator statistics\n");
+    serial_write("  palloc        Allocate and clear one physical frame\n");
+    serial_write("  hhdm          Show higher-half direct-map status\n");
+    serial_write("  heap          Show early kernel heap usage\n");
     serial_write("  pwd           Print current directory\n");
     serial_write("  cd PATH       Change directory\n");
     serial_write("  ls [PATH]     List directory entries\n");
