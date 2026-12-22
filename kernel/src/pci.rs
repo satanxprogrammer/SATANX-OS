@@ -17,16 +17,10 @@ fn config_address(bus:u8,slot:u8,function:u8,offset:u8)->u32{
 /// Requires exclusive ownership of PCI config mechanism-1 ports 0xCF8/0xCFC.
 pub unsafe fn read_config_u32(bus:u8,slot:u8,function:u8,offset:u8)->u32{
  unsafe{
-  super::outb(0xcf8,(config_address(bus,slot,function,offset)&0xff) as u8);
-  super::outb(0xcf9,((config_address(bus,slot,function,offset)>>8)&0xff) as u8);
-  super::outb(0xcfa,((config_address(bus,slot,function,offset)>>16)&0xff) as u8);
-  super::outb(0xcfb,((config_address(bus,slot,function,offset)>>24)&0xff) as u8);
-  let lo=super::inb(0xcfc) as u32;
-  let b1=super::inb(0xcfd) as u32;
-  let b2=super::inb(0xcfe) as u32;
-  let hi=super::inb(0xcff) as u32;
-  lo|(b1<<8)|(b2<<16)|(hi<<24)
+  super::outl(0xcf8,config_address(bus,slot,function,offset));
+  super::inl(0xcfc)
  }
+
 }
 /// Enumerate all functions visible through legacy PCI configuration space.
 pub fn enumerate(mut visitor:impl FnMut(PciDevice)){
