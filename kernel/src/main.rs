@@ -631,6 +631,117 @@ fn initialize_framebuffer_splash() {
     serial_write(" @ 32bpp\n");
 }
 
+
+fn desktop_render() {
+    let address = unsafe { read_volatile(core::ptr::addr_of!(DISPLAY_ADDRESS)) };
+    let width = unsafe { read_volatile(core::ptr::addr_of!(DISPLAY_WIDTH)) };
+    let height = unsafe { read_volatile(core::ptr::addr_of!(DISPLAY_HEIGHT)) };
+    let pitch = unsafe { read_volatile(core::ptr::addr_of!(DISPLAY_PITCH)) };
+    if address.is_null() || width < 640 || height < 400 { return; }
+
+    // Dark, layered wallpaper with a subtle cyan horizon.
+    display_fill_rect(address,pitch,width,height,0,0,width,height,0x000b_1220);
+    for y in 0..height {
+        let t = y.saturating_mul(20) / height.max(1);
+        let color = 0x000b_1220u32 + (t << 8) + (t / 2);
+        display_fill_rect(address,pitch,width,height,0,y,width,1,color);
+    }
+    display_fill_rect(address,pitch,width,height,0,height/2,width,height/2,0x000e_1b2b);
+    display_fill_rect(address,pitch,width,height,width/3,height/3,width/2,2,0x0011_3349);
+    display_fill_rect(address,pitch,width,height,width/4,height/3,2,height/3,0x0011_3349);
+
+    // Top system bar.
+    display_fill_rect(address,pitch,width,height,0,0,width,38,0x0010_1928);
+    display_fill_rect(address,pitch,width,height,0,37,width,1,0x0030_526b);
+    display_draw_text(address,pitch,width,height,18,13,"SATANX",0x0039_d5ff);
+    display_draw_text(address,pitch,width,height,116,13,"WORKSPACE",0x00a9_bbd0);
+    display_draw_text(address,pitch,width,height,width.saturating_sub(190),13,"KERNEL 0.1  |  VGPU: SOFTWARE",0x008b_a3ba);
+
+    // Left-side launcher rail.
+    display_fill_rect(address,pitch,width,height,18,62,58,height.saturating_sub(150),0x0013_2031);
+    display_fill_rect(address,pitch,width,height,18,62,58,3,0x0039_d5ff);
+    let rail_y = [86u64,146,206,266,326];
+    let rail_colors = [0x0039_d5ff,0x007e_9bb8,0x007e_9bb8,0x007e_9bb8,0x007e_9bb8];
+    for i in 0..rail_y.len() {
+        display_fill_rect(address,pitch,width,height,34,rail_y[i],26,26,0x0024_354b);
+        display_fill_rect(address,pitch,width,height,42,rail_y[i]+8,10,10,rail_colors[i]);
+    }
+    display_draw_text(address,pitch,width,height,28,height.saturating_sub(70),"MENU",0x008b_a3ba);
+
+    // Welcome window.
+    let wx = width/2 - 210;
+    let wy = height/2 - 126;
+    display_fill_rect(address,pitch,width,height,wx+5,wy+7,420,252,0x0005_0a12);
+    display_fill_rect(address,pitch,width,height,wx,wy,420,252,0x0018_2639);
+    display_fill_rect(address,pitch,width,height,wx,wy,420,34,0x0022_344b);
+    display_fill_rect(address,pitch,width,height,wx,wy,3,252,0x0039_d5ff);
+    display_draw_text(address,pitch,width,height,wx+18,wy+13,"WELCOME TO SATANX-OS",0x00e6_edf3);
+    display_draw_text(address,pitch,width,height,wx+24,wy+62,"YOUR SYSTEM. YOUR WORKSPACE.",0x0039_d5ff);
+    display_draw_text(address,pitch,width,height,wx+24,wy+96,"A NEW X86-64 OPERATING SYSTEM",0x00d0_dbea);
+    display_draw_text(address,pitch,width,height,wx+24,wy+126,"KERNEL SERVICES ARE ONLINE.",0x00a9_bbd0);
+    display_draw_text(address,pitch,width,height,wx+24,wy+156,"GRAPHICS: SOFTWARE FALLBACK",0x00a9_bbd0);
+    display_draw_text(address,pitch,width,height,wx+24,wy+186,"PRESS T FOR TERMINAL  |  H FOR HOME",0x0039_d5ff);
+    display_fill_rect(address,pitch,width,height,wx+24,wy+218,112,2,0x0039_d5ff);
+
+    // Bottom translucent-style dock and status area.
+    let dock_w = 310u64;
+    let dock_x = width/2-dock_w/2;
+    display_fill_rect(address,pitch,width,height,dock_x,height-66,dock_w,48,0x0020_3045);
+    for i in 0..5u64 {
+        let x=dock_x+18+i*58;
+        display_fill_rect(address,pitch,width,height,x,height-54,30,26,0x002d_435c);
+        display_fill_rect(address,pitch,width,height,x+8,height-46,14,10,
+            if i==0 {0x0039_d5ff} else {0x0090_a9c2});
+    }
+    display_fill_rect(address,pitch,width,height,0,height-14,width,14,0x0010_1928);
+    display_draw_text(address,pitch,width,height,18,height-10,"READY",0x0039_d5ff);
+    display_draw_text(address,pitch,width,height,width.saturating_sub(150),height-10,"512M  |  X86_64",0x008b_a3ba);
+}
+
+fn desktop_loop() -> ! {
+    let mut page = 0u8;
+    desktop_render();
+    serial_write("\\nSATANX-OS graphical shell loaded. Keyboard: T=terminal, S=settings, H=home.\\n");
+    loop {
+        if let Some(key) = keyboard::poll_char() {
+            match key.to_ascii_lowercase() {
+                b'h' => { page=0; desktop_render(); }
+                b't' => {
+                    page=1;
+                    let address=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_ADDRESS))};
+                    let width=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_WIDTH))};
+                    let height=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_HEIGHT))};
+                    let pitch=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_PITCH))};
+                    display_fill_rect(address,pitch,width,height,0,38,width,height.saturating_sub(52),0x000b_1220);
+                    display_fill_rect(address,pitch,width,height,70,70,width.saturating_sub(140),height.saturating_sub(140),0x0018_2639);
+                    display_fill_rect(address,pitch,width,height,70,70,width.saturating_sub(140),34,0x0022_344b);
+                    display_draw_text(address,pitch,width,height,90,83,"SATANX TERMINAL",0x0039_d5ff);
+                    display_draw_text(address,pitch,width,height,90,132,"SERIAL SHELL IS ACTIVE IN THE CODESPACE TERMINAL.",0x00e6_edf3);
+                    display_draw_text(address,pitch,width,height,90,162,"TYPE COMMANDS IN THE VM LAUNCHER TERMINAL.",0x00a9_bbd0);
+                    display_draw_text(address,pitch,width,height,90,212,"PRESS H TO RETURN TO DESKTOP.",0x0039_d5ff);
+                }
+                b's' => {
+                    page=2;
+                    let address=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_ADDRESS))};
+                    let width=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_WIDTH))};
+                    let height=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_HEIGHT))};
+                    let pitch=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_PITCH))};
+                    display_fill_rect(address,pitch,width,height,0,38,width,height.saturating_sub(52),0x000b_1220);
+                    display_fill_rect(address,pitch,width,height,90,70,width.saturating_sub(180),height.saturating_sub(140),0x0018_2639);
+                    display_fill_rect(address,pitch,width,height,90,70,width.saturating_sub(180),34,0x0022_344b);
+                    display_draw_text(address,pitch,width,height,110,83,"SYSTEM SETTINGS",0x0039_d5ff);
+                    display_draw_text(address,pitch,width,height,112,132,"DISPLAY     FRAMEBUFFER / 32-BIT",0x00e6_edf3);
+                    display_draw_text(address,pitch,width,height,112,162,"GRAPHICS    SOFTWARE FALLBACK",0x00e6_edf3);
+                    display_draw_text(address,pitch,width,height,112,192,"MEMORY      512 MIB GUEST CONFIG",0x00e6_edf3);
+                    display_draw_text(address,pitch,width,height,112,222,"INPUT       PS/2 KEYBOARD",0x00e6_edf3);
+                    display_draw_text(address,pitch,width,height,112,272,"PRESS H TO RETURN TO DESKTOP.",0x0039_d5ff);
+                }
+                _ => { let _=page; }
+            }
+        } else { core::hint::spin_loop(); }
+    }
+}
+
 fn print_help() {
     serial_write("Commands:\n");
     serial_write("  help          Show this help\n");
