@@ -9,6 +9,7 @@ mod ramfs;
 mod memory;
 mod heap;
 mod interrupts;
+mod timer;
 
 const COM1: u16 = 0x3F8;
 const LIMINE_COMMON_MAGIC_0: u64 = 0xc7b1_dd30_df4c_8b88;
@@ -474,6 +475,7 @@ fn print_help() {
     serial_write("  freetest      Verify physical frame release and reuse\n");
     serial_write("  hhdm          Show higher-half direct-map status\n");
     serial_write("  heap          Show early kernel heap usage\n");
+    serial_write("  timer         Show PIT tick count and uptime\n");
     serial_write("  int3          Trigger a recoverable breakpoint test\n");
     serial_write("  pfault        Trigger a fatal page-fault diagnostic test\n");
     serial_write("  pwd           Print current directory\n");
@@ -515,6 +517,13 @@ fn execute_command(line: &str, cwd: &mut [u8; 96], cwd_len: &mut usize) {
         "freetest" => test_frame_reclaim_command(),
         "hhdm" => report_hhdm(),
         "heap" => report_heap(),
+        "timer" => {
+            serial_write("PIT ticks: ");
+            serial_write_u64(timer::ticks());
+            serial_write(" uptime-ms: ");
+            serial_write_u64(timer::uptime_millis());
+            serial_write("\n");
+        },
         "int3" => unsafe { asm!("int3", options(nomem, nostack)); },
         "pfault" => {
             let value: u64;
