@@ -368,9 +368,13 @@ impl Desktop {
         let Some(i)=self.focused else{return DesktopAction::None};
         for n in i..self.count-1 { self.windows[n]=self.windows[n+1]; }
         self.count-=1; self.windows[self.count]=Window::EMPTY;
-        self.focused=None; self.dragging=None;
-        if self.count>0 {
-            let next=i.min(self.count-1); self.focused=Some(next);
+        self.focused=None; self.dragging=None; self.resizing=None;
+        // Closing a window must never transfer focus to a hidden window or
+        // a window belonging to another workspace.
+        if let Some(next)=(0..self.count).rev().find(|n| {
+            self.windows[*n].visible && self.windows[*n].workspace==self.workspace
+        }) {
+            self.focused=Some(next);
             self.windows[next].focused=true;
         }
         self.reflow();
@@ -624,6 +628,25 @@ mod tests {
         let mut d=Desktop::new(1280,800);d.open(App::Terminal);d.open(App::Files);
         d.close_focused();assert_eq!(d.focused_index(),Some(0));
         assert_eq!(d.windows()[0].app,App::Terminal);
+    }
+    #[test] fn closing_last_window_on_workspace_does_not_focus_hidden_window() {
+        let mut d=Desktop::new(1280,800);
+        d.open(App::Terminal);
+        d.switch_workspace(1);
+        d.open(App::Files);
+        d.close_focused();
+        assert_eq!(d.focused_index(),None);
+        assert!(!d.windows()[0].focused);
+        assert_eq!(d.windows()[0].workspace,0);
+    }
+    #[test] fn closing_window_restores_focus_to_visible_window_on_same_workspace() {
+        let mut d=Desktop::new(1280,800);
+        d.open(App::Terminal);
+        d.open(App::Files);
+        d.close_focused();
+        assert_eq!(d.focused_index(),Some(0));
+        assert_eq!(d.windows()[0].app,App::Terminal);
+        assert!(d.windows()[0].focused);
     }
     #[test] fn workspaces_hide_and_restore_windows() {
         let mut d=Desktop::new(1280,800);d.open(App::Terminal);
