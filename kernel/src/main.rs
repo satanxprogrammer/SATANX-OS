@@ -113,7 +113,7 @@ static mut MEMORY_MAP_REQUEST: MemoryMapRequest = MemoryMapRequest {
 static LIMINE_REQUESTS_END: [u64; 2] = [0xadc0_e053_1bb1_0d03, 0x9572_709f_3176_4c62];
 
 #[inline]
-unsafe pub(crate) fn outb(port: u16, value: u8) {
+pub(crate) unsafe fn outb(port: u16, value: u8) {
     unsafe { asm!("out dx, al", in("dx") port, in("al") value, options(nomem, nostack, preserves_flags)); }
 }
 #[inline]
