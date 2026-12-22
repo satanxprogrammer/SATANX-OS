@@ -142,23 +142,97 @@ fn serial_write_u64(mut value: u64) {
     }
     for digit in &digits[cursor..] { serial_write_byte(*digit); }
 }
-fn report_memory_map() {
-    let response_ptr = unsafe { read_volatile(addr_of!(MEMORY_MAP_REQUEST.response)) };
-    if response_ptr.is_null() { serial_write("Memory map: unavailable\n"); return; }
-    let response = unsafe { &*response_ptr };
-    let mut usable_bytes = 0u64;
-    for index in 0..response.entry_count {
-        let entry_ptr = unsafe { read_volatile(response.entries.add(index as usize)) };
-        if entry_ptr.is_null() { continue; }
-        let entry = unsafe { &*entry_ptr };
-        if entry.kind == 0 { usable_bytes = usable_bytes.saturating_add(entry.length); }
+fn serial_write_hex(mut value: u64) {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut buffer = [b'0'; 16];
+    let mut cursor = buffer.len();
+    if value == 0 {
+        serial_write("0x0");
+        return;
     }
+    while value != 0 {
+        cursor -= 1;
+        buffer[cursor] = DIGITS[(value & 0xf) as usize];
+        value >>= 4;
+    }
+    serial_write("0x");
+    for byte in &buffer[cursor..] { serial_write_byte(*byte); }
+}
+
+fn report_memory_map() {
+    const MAX_MEMORY_MAP_ENTRIES: u64 = 4096;
+    let response_ptr = unsafe { read_volatile(addr_of!(MEMORY_MAP_REQUEST.response)) };
+    if response_ptr.is_null() {
+        serial_write("Memory map: unavailable\n");
+        return;
+    }
+
+    let response = unsafe { &*response_ptr };
+    if response.entry_count > MAX_MEMORY_MAP_ENTRIES || (response.entry_count != 0 && response.entries.is_null()) {
+        serial_write("Memory map: invalid response bounds\n");
+        return;
+    }
+
+    let mut usable_bytes = 0u64;
+    let mut previous_end = 0u64;
+    let mut valid = true;
+
     serial_write("Limine memory map entries: ");
     serial_write_u64(response.entry_count);
-    serial_write("\nUsable memory reported (MiB): ");
+    serial_write("\n");
+
+    for index in 0..response.entry_count {
+        let entry_ptr = unsafe { read_volatile(response.entries.add(index as usize)) };
+        if entry_ptr.is_null() {
+            serial_write("Memory map: null entry at index ");
+            serial_write_u64(index);
+            serial_write("\n");
+            valid = false;
+            continue;
+        }
+
+        let entry = unsafe { &*entry_ptr };
+        let end = match entry.base.checked_add(entry.length) {
+            Some(end) if entry.length != 0 => end,
+            _ => {
+                serial_write("Memory map: invalid range at index ");
+                serial_write_u64(index);
+                serial_write("\n");
+                valid = false;
+                continue;
+            }
+        };
+
+        if index != 0 && entry.base < previous_end {
+            serial_write("Memory map: unsorted or overlapping region at index ");
+            serial_write_u64(index);
+            serial_write("\n");
+            valid = false;
+        }
+        previous_end = end;
+
+        serial_write("  [");
+        serial_write_u64(index);
+        serial_write("] kind=");
+        serial_write_u64(entry.kind);
+        serial_write(" base=");
+        serial_write_hex(entry.base);
+        serial_write(" length=");
+        serial_write_hex(entry.length);
+        serial_write("\n");
+
+        if entry.kind == 0 {
+            usable_bytes = usable_bytes.saturating_add(entry.length);
+        }
+    }
+
+    serial_write("Memory map validation: ");
+    serial_write(if valid { "passed\n" } else { "FAILED\n" });
+    serial_write("Usable memory reported (MiB): ");
     serial_write_u64(usable_bytes / (1024 * 1024));
     serial_write("\n");
 }
+
 fn initialize_framebuffer_splash() {
     let response_ptr = unsafe { read_volatile(addr_of!(FRAMEBUFFER_REQUEST.response)) };
     if response_ptr.is_null() { serial_write("Framebuffer: unavailable\n"); return; }
