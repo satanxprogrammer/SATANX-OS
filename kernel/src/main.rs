@@ -6,11 +6,14 @@ use core::panic::PanicInfo;
 use core::ptr::{addr_of, read_volatile, write_volatile};
 
 mod ramfs;
+mod memory;
 
 const COM1: u16 = 0x3F8;
 const LIMINE_COMMON_MAGIC_0: u64 = 0xc7b1_dd30_df4c_8b88;
 const LIMINE_COMMON_MAGIC_1: u64 = 0x0a82_e883_a194_f07b;
 const LINE_CAPACITY: usize = 128;
+
+static mut FRAME_ALLOCATOR: memory::FrameAllocator = memory::FrameAllocator::new();
 
 #[repr(C)]
 struct FramebufferResponse {
@@ -250,6 +253,77 @@ fn report_memory_map() {
     serial_write("\n");
 }
 
+fn initialize_physical_allocator() {
+    const MAX_MEMORY_MAP_ENTRIES: u64 = 4096;
+    let response_ptr = unsafe { read_volatile(addr_of!(MEMORY_MAP_REQUEST.response)) };
+    if response_ptr.is_null() {
+        serial_write("Physical allocator: memory map unavailable\\n");
+        return;
+    }
+    let response = unsafe { &*response_ptr };
+    if response.entry_count == 0
+        || response.entry_count > MAX_MEMORY_MAP_ENTRIES
+        || response.entries.is_null()
+    {
+        serial_write("Physical allocator: invalid memory map\\n");
+        return;
+    }
+
+    let allocator = core::ptr::addr_of_mut!(FRAME_ALLOCATOR);
+    let mut rejected = 0u64;
+    for index in 0..response.entry_count {
+        let entry_ptr = unsafe { read_volatile(response.entries.add(index as usize)) };
+        if entry_ptr.is_null() {
+            rejected += 1;
+            continue;
+        }
+        let entry = unsafe { &*entry_ptr };
+        if entry.kind == 0 {
+            if unsafe { (*allocator).add_region(entry.base, entry.length) }.is_err() {
+                rejected += 1;
+            }
+        }
+    }
+
+    let regions = unsafe { (*allocator).region_count() };
+    let frames = unsafe { (*allocator).available_frames() };
+    serial_write("Physical frame allocator: ready; regions=");
+    serial_write_u64(regions as u64);
+    serial_write(" free-frames=");
+    serial_write_u64(frames);
+    serial_write(" frame-size=4096 bytes\\n");
+    if rejected != 0 {
+        serial_write("Physical allocator: rejected regions=");
+        serial_write_u64(rejected);
+        serial_write("\\n");
+    }
+}
+
+fn print_frame_allocator_stats() {
+    let allocator = core::ptr::addr_of!(FRAME_ALLOCATOR);
+    let regions = unsafe { (*allocator).region_count() };
+    let frames = unsafe { (*allocator).available_frames() };
+    serial_write("Physical memory: regions=");
+    serial_write_u64(regions as u64);
+    serial_write(" available-frames=");
+    serial_write_u64(frames);
+    serial_write(" available-MiB=");
+    serial_write_u64(frames.saturating_mul(memory::FRAME_SIZE) / (1024 * 1024));
+    serial_write("\\n");
+}
+
+fn allocate_physical_frame_command() {
+    let allocator = core::ptr::addr_of_mut!(FRAME_ALLOCATOR);
+    match unsafe { (*allocator).allocate_frame() } {
+        Some(address) => {
+            serial_write("Allocated physical frame at ");
+            serial_write_hex(address);
+            serial_write(" (not mapped or dereferenced)\\n");
+        }
+        None => serial_write("No physical frames available\\n"),
+    }
+}
+
 fn initialize_framebuffer_splash() {
     let response_ptr = unsafe { read_volatile(addr_of!(FRAMEBUFFER_REQUEST.response)) };
     if response_ptr.is_null() { serial_write("Framebuffer: unavailable\n"); return; }
@@ -319,6 +393,8 @@ fn execute_command(line: &str, cwd: &mut [u8; 96], cwd_len: &mut usize) {
         "uname" => serial_write("SATANX-OS x86_64 freestanding-kernel\n"),
         "version" => serial_write("SATANX-OS 0.1.0 (development)\n"),
         "mem" => report_memory_map(),
+        "frames" => print_frame_allocator_stats(),
+        "palloc" => allocate_physical_frame_command(),
         "pwd" => { serial_write(current); serial_write("\n"); }
         "cd" => {
             let mut path = [0u8; 96];
@@ -447,6 +523,7 @@ pub extern "C" fn _start() -> ! {
     serial_write("\nSATANX-OS: Limine handoff reached\n");
     serial_write("Bootstrap: freestanding x86-64 kernel\n");
     report_memory_map();
+    initialize_physical_allocator();
     initialize_framebuffer_splash();
     serial_write("SATANX-OS: early boot services initialized\n");
     terminal_loop()
