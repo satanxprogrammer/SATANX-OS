@@ -1193,7 +1193,8 @@ fn desktop_render_all(state:&desktop::Desktop) {
         display_fill_round_rect(a,p,w,h,18,py,300,42,12,palette.titlebar);
         display_fill_rect(a,p,w,h,18,py+30,300,12,palette.titlebar);
         display_draw_text(a,p,w,h,34,py+14,"APPLICATIONS",palette.accent);
-        display_fill_round_rect(a,p,w,h,30,py+48,276,34,8,palette.surface_alt);
+        let search_hot=state.hovered()==Some(desktop::HoverTarget::LauncherSearch);
+        display_fill_round_rect(a,p,w,h,30,py+48,276,34,8,if search_hot{palette.accent_surface}else{palette.surface_alt});
         let query=if state.launcher_query().is_empty(){"SEARCH APPS..."}else{state.launcher_query()};
         display_draw_text(a,p,w,h,42,py+58,query,palette.muted);
         let (apps,count)=state.launcher_matches();
