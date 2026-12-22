@@ -690,6 +690,32 @@ mod tests {
         assert!(!d.windows()[0].maximized);
         assert_eq!(d.windows()[0].bounds,original);
     }
+    #[test] fn restore_geometry_is_clamped_to_small_screen() {
+        let mut d=Desktop::new(640,480);
+        d.open(App::Terminal);
+        d.windows[0].bounds=Rect{x:600,y:400,width:500,height:400};
+        d.toggle_maximize();
+        d.toggle_maximize();
+        let r=d.windows()[0].bounds;
+        assert!(r.x+r.width<=640);
+        assert!(r.y+r.height<=480-48);
+        assert_eq!(r.width,500);
+        assert_eq!(r.height,386);
+    }
+    #[test] fn top_edge_snap_remembers_geometry_for_restore() {
+        let mut d=Desktop::new(1280,800);
+        d.toggle_layout();
+        d.open(App::Terminal);
+        d.windows[0].bounds=Rect{x:200,y:160,width:640,height:420};
+        d.pointer_down(300,172);
+        d.pointer_move(600,39);
+        d.pointer_up();
+        assert!(d.windows()[0].maximized);
+        let snapped_restore=d.windows()[0].restore_bounds;
+        assert_eq!(snapped_restore.x,500);
+        d.toggle_maximize();
+        assert_eq!(d.windows()[0].bounds,snapped_restore);
+    }
     #[test] fn settings_window_changes_theme_from_pointer_click() {
         let mut d=Desktop::new(1280,800);
         d.open(App::Settings);
