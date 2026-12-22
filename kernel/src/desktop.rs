@@ -424,6 +424,15 @@ mod tests {
         d.pointer_down(r.x+100,r.y+12);d.pointer_move(600,300);d.pointer_up();
         assert_ne!(d.windows()[0].bounds.x,r.x);
     }
+    #[test] fn settings_window_changes_theme_from_pointer_click() {
+        let mut d=Desktop::new(1280,800);
+        d.open(App::Settings);
+        assert_eq!(d.theme(),ThemeId::Midnight);
+        d.pointer_down(100,46+110);
+        assert_eq!(d.theme(),ThemeId::Midnight);
+        d.pointer_down(100,46+100+54+10);
+        assert_eq!(d.theme(),ThemeId::Nord);
+    }
     #[test] fn theme_cycle_visits_all_palettes() {
         let mut d=Desktop::new(1280,800);
         assert_eq!(d.theme(),ThemeId::Midnight);
