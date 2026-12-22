@@ -424,6 +424,15 @@ mod tests {
         d.pointer_down(r.x+100,r.y+12);d.pointer_move(600,300);d.pointer_up();
         assert_ne!(d.windows()[0].bounds.x,r.x);
     }
+    #[test] fn focus_cycle_moves_between_visible_windows() {
+        let mut d=Desktop::new(1280,800);
+        d.open(App::Terminal);d.open(App::Files);
+        assert_eq!(d.windows()[1].app,App::Files);
+        d.focus_next();
+        assert_eq!(d.windows()[1].app,App::Terminal);
+        d.focus_next();
+        assert_eq!(d.windows()[1].app,App::Files);
+    }
     #[test] fn minimized_window_can_be_restored_from_dock() {
         let mut d=Desktop::new(1280,800);
         d.open(App::Terminal);
