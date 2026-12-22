@@ -10,7 +10,7 @@ VNC_DISPLAY="${SATANX_VNC_DISPLAY:-1}"
 VNC_PORT=$((5900 + VNC_DISPLAY))
 NOVNC_WEB_DIR="${NOVNC_WEB_DIR:-}"
 
-if [[ ! -f "$ISO" ]]; then
+if [[ $# -eq 0 || ! -f "$ISO" ]]; then
   if ! command -v gh >/dev/null 2>&1; then
     echo "ISO not found and GitHub CLI (gh) is unavailable." >&2
     echo "Download satanx-os.iso from the SATANX-OS Actions artifact and retry." >&2
