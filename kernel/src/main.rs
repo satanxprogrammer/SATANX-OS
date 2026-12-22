@@ -1348,7 +1348,37 @@ fn terminal_loop() -> ! {
             }
             if event.released & 1 != 0 { desktop_state.pointer_up(); }
         }
-        if let Some(byte) = serial_read_byte().or_else(keyboard::poll_char) {
+        let mut input=serial_read_byte();
+        if input.is_none() {
+            if let Some(key)=keyboard::poll_event() {
+                if key.super_key && !key.extended {
+                    match key.code {
+                        0x02..=0x05 => {
+                            let action=desktop_state.switch_workspace(key.code-0x02);
+                            if action!=desktop::DesktopAction::None {cursor_hide();desktop_render_all(&desktop_state);cursor_draw();}
+                        }
+                        0x39 => {
+                            let _=desktop_state.key(b'l');
+                            cursor_hide();desktop_render_all(&desktop_state);cursor_draw();
+                        }
+                        _=>{}
+                    }
+                } else if key.alt {
+                    let action=match (key.code,key.extended) {
+                        (0x0f,false)=>desktop_state.focus_next(),
+                        (0x3e,false)=>desktop_state.close_focused(),
+                        (0x1c,false)=>desktop_state.open(desktop::App::Terminal),
+                        _=>desktop::DesktopAction::None,
+                    };
+                    if action!=desktop::DesktopAction::None {cursor_hide();desktop_render_all(&desktop_state);cursor_draw();}
+                } else if key.ctrl && key.ascii==Some(b'c') {
+                    input=Some(0x03);
+                } else {
+                    input=key.ascii;
+                }
+            }
+        }
+        if let Some(byte) = input {
             match byte {
                 b'\r' | b'\n' => {
                     serial_write("\n");
