@@ -64,7 +64,26 @@ impl FrameAllocator {
         Ok(())
     }
 
-    /// Allocate one frame and return its physical address.
+    /// Clear one frame through the Limine higher-half direct map.
+///
+/// # Safety
+/// The caller must ensure the supplied HHDM offset maps this physical frame.
+pub unsafe fn zero_frame(hhdm_offset: u64, physical_address: u64) -> Result<(), &'static str> {
+    if physical_address & (FRAME_SIZE - 1) != 0 {
+        return Err("unaligned physical frame");
+    }
+    let virtual_address = direct_map_address(hhdm_offset, physical_address)
+        .ok_or("direct-map address overflow")?;
+    if virtual_address == 0 {
+        return Err("null direct-map address");
+    }
+    unsafe {
+        core::ptr::write_bytes(virtual_address as *mut u8, 0, FRAME_SIZE as usize);
+    }
+    Ok(())
+}
+
+/// Allocate one frame and return its physical address.
     pub fn allocate_frame(&mut self) -> Option<u64> {
         while self.cursor < self.region_count {
             let region = &mut self.regions[self.cursor];
