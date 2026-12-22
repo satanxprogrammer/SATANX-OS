@@ -1092,7 +1092,16 @@ fn desktop_render_all(state:&desktop::Desktop) {
     for i in 0..4u64 {
         let x=w.saturating_sub(220)+i*48;
         let hot=matches!(state.hovered(),Some(desktop::HoverTarget::Workspace(ws)) if ws as u64==i);
-        display_fill_round_rect(a,p,w,h,x,7,34,24,5,if i==state.workspace() as u64||hot{palette.accent_surface}else{palette.surface});
+        let occupied=state.windows().iter().any(|win|win.workspace==i as u8);
+        let active=i==state.workspace() as u64;
+        display_fill_round_rect(a,p,w,h,x,7,34,24,5,
+            if active||hot{palette.accent_surface}else{palette.surface});
+        display_draw_text(a,p,w,h,x+13,15,match i{0=>"1",1=>"2",2=>"3",_=>"4"},
+            if active{palette.accent}else{palette.text});
+        if occupied {
+            display_fill_round_rect(a,p,w,h,x+14,33,6,2,1,
+                if active{palette.accent}else{palette.muted});
+        }
     }
     // Dock geometry is shared with Desktop::hit_test: 66px slots, 42px icons.
     // Show running applications and the focused app instead of hard-coding
