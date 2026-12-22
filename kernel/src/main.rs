@@ -362,7 +362,7 @@ fn print_frame_allocator_stats() {
     serial_write_u64(regions as u64);
     serial_write(" available-frames=");
     serial_write_u64(frames);
-    serial_write(" available-MiB=");
+    serial_write(" reusable-frames=");\n    serial_write_u64(unsafe { (*allocator).free_list_count() } as u64);\n    serial_write(" available-MiB=");
     serial_write_u64(frames.saturating_mul(memory::FRAME_SIZE) / (1024 * 1024));
     serial_write("\n");
 }
@@ -388,6 +388,47 @@ fn allocate_physical_frame_command() {
             }
         }
         None => serial_write("No physical frames available\n"),
+    }
+}
+
+fn test_frame_reclaim_command() {
+    let allocator = core::ptr::addr_of_mut!(FRAME_ALLOCATOR);
+    let Some(first) = (unsafe { (*allocator).allocate_frame() }) else {
+        serial_write("Frame reclaim test: no frame available\\n");
+        return;
+    };
+    let offset = unsafe { core::ptr::addr_of!(HHDM_OFFSET).read_volatile() };
+    if offset != 0 {
+        if let Err(error) = unsafe { memory::zero_frame(offset, first) } {
+            serial_write("Frame reclaim test: clear failed: ");
+            serial_write(error);
+            serial_write("\\n");
+            let _ = unsafe { (*allocator).release_frame(first) };
+            return;
+        }
+    }
+    if let Err(error) = unsafe { (*allocator).release_frame(first) } {
+        serial_write("Frame reclaim test: release failed: ");
+        serial_write(error);
+        serial_write("\\n");
+        return;
+    }
+    match unsafe { (*allocator).allocate_frame() } {
+        Some(second) if second == first => {
+            match unsafe { (*allocator).release_frame(second) } {
+                Ok(()) => serial_write("Frame reclaim test: PASS (released frame reused)\\n"),
+                Err(error) => {
+                    serial_write("Frame reclaim test: final release failed: ");
+                    serial_write(error);
+                    serial_write("\\n");
+                }
+            }
+        }
+        Some(second) => {
+            let _ = unsafe { (*allocator).release_frame(second) };
+            serial_write("Frame reclaim test: FAIL (released frame not reused)\\n");
+        }
+        None => serial_write("Frame reclaim test: FAIL (allocator empty after release)\\n"),
     }
 }
 
@@ -467,7 +508,7 @@ fn execute_command(line: &str, cwd: &mut [u8; 96], cwd_len: &mut usize) {
         "version" => serial_write("SATANX-OS 0.1.0 (development)\n"),
         "mem" => report_memory_map(),
         "frames" => print_frame_allocator_stats(),
-        "palloc" => allocate_physical_frame_command(),
+        "palloc" => allocate_physical_frame_command(),\n        "freetest" => test_frame_reclaim_command(),
         "hhdm" => report_hhdm(),
         "heap" => report_heap(),
         "int3" => unsafe { asm!("int3", options(nomem, nostack)); },
