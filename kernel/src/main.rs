@@ -921,10 +921,10 @@ fn desktop_render_all(state:&desktop::Desktop) {
         }
     }
     // Taskbar entries also restore minimized windows.
-    let mut task_x=width/2-220;
+    let mut task_x=w/2-220;
     for win in state.windows() {
         if win.workspace!=state.workspace(){continue;}
-        display_fill_rect(a,p,w,h,task_x,height-14,44,3,if win.visible{0x0039_d5ff}else{0x004a_6078});
+        display_fill_rect(a,p,w,h,task_x,h-20,44,3,if win.visible{0x0039_d5ff}else{0x004a_6078});
         task_x=task_x.saturating_add(48);
     }
     if state.launcher_open() {
