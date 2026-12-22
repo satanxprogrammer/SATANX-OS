@@ -979,9 +979,9 @@ fn desktop_render_theme(palette:desktop::Palette) {
     let dock_apps=[desktop::App::Terminal,desktop::App::Files,desktop::App::Browser,desktop::App::Settings,desktop::App::Monitor];
     for i in 0..5u64 {
         let x=dock_x+24+i*66;
-        display_fill_round_rect(address,pitch,width,height,x,dock_y+9,42,39,13,if i==0{palette.accent_surface}else{0x00243142});
-        desktop_draw_app_icon(address,pitch,width,height,x+9,dock_y+17,24,dock_apps[i as usize] as u8-1,if i==0{palette.accent}else{0x00c5d4e3});
-        display_fill_round_rect(address,pitch,width,height,x+18,dock_y+50,6,2,1,if i==0{palette.accent}else{0x0060788d});
+        display_fill_round_rect(address,pitch,width,height,x,dock_y+9,42,39,13,0x00243142);
+        desktop_draw_app_icon(address,pitch,width,height,x+9,dock_y+17,24,dock_apps[i as usize] as u8-1,0x00c5d4e3);
+        display_fill_round_rect(address,pitch,width,height,x+18,dock_y+50,6,2,1,0x0060788d);
     }
     display_fill_round_rect(address,pitch,width,height,18,height.saturating_sub(60),76,40,12,0x00101828);
     display_draw_text(address,pitch,width,height,31,height.saturating_sub(45),"MENU",palette.text);
@@ -1094,14 +1094,29 @@ fn desktop_render_all(state:&desktop::Desktop) {
         let hot=matches!(state.hovered(),Some(desktop::HoverTarget::Workspace(ws)) if ws as u64==i);
         display_fill_round_rect(a,p,w,h,x,7,34,24,5,if i==state.workspace() as u64||hot{palette.accent_surface}else{palette.surface});
     }
+    // Dock geometry is shared with Desktop::hit_test: 66px slots, 42px icons.
+    // Show running applications and the focused app instead of hard-coding
+    // Terminal as permanently active in the wallpaper renderer.
+    let dock_left=w/2-166;
+    let dock_apps=[desktop::App::Terminal,desktop::App::Files,desktop::App::Browser,desktop::App::Settings,desktop::App::Monitor];
+    for (slot,app) in dock_apps.iter().enumerate() {
+        let running=state.windows().iter().any(|win|win.visible&&win.workspace==state.workspace()&&win.app==*app);
+        let focused=state.windows().iter().any(|win|win.visible&&win.workspace==state.workspace()&&win.focused&&win.app==*app);
+        let x=dock_left+24+slot as u64*66;
+        if focused {
+            display_fill_round_rect(a,p,w,h,x,h.saturating_sub(63),42,39,13,palette.accent_surface);
+        }
+        display_fill_round_rect(a,p,w,h,x+18,h.saturating_sub(22),6,2,1,
+            if running{palette.accent}else{palette.muted});
+    }
     match state.hovered() {
         Some(desktop::HoverTarget::LauncherButton)=>{
             display_fill_round_rect(a,p,w,h,18,h.saturating_sub(68),58,46,12,palette.accent_surface);
         }
         Some(desktop::HoverTarget::Dock(app))=>{
             let slot=app as u8 as u64-1;
-            let dock_x=w/2-155;
-            display_fill_round_rect(a,p,w,h,dock_x+18+slot*58,h-56,30,28,7,palette.accent_surface);
+            let dock_left=w/2-166;
+            display_fill_round_rect(a,p,w,h,dock_left+24+slot*66,h-63,42,39,13,palette.accent_surface);
         }
         _=>{}
     }
