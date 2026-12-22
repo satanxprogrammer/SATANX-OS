@@ -379,6 +379,8 @@ impl<B:Backend> VgpuDevice<B>{
  }
  pub fn create_resource(&mut self,kind:ResourceKind,bytes:u64)->Result<ResourceHandle,VgpuError>{
   if !self.ready{return Err(VgpuError::DeviceLost);}
+  let limit=self.caps.ok_or(VgpuError::DeviceLost)?.max_resources as usize;
+  if self.resources.live_count()>=limit.min(MAX_RESOURCES){return Err(VgpuError::ResourceTableFull);}
   self.resources.create(kind,bytes)
  }
  pub fn destroy_resource(&mut self,handle:ResourceHandle)->Result<(),VgpuError>{
@@ -386,6 +388,8 @@ impl<B:Backend> VgpuDevice<B>{
  }
  pub fn submit(&mut self,commands:&[u8])->Result<u64,VgpuError>{
   if !self.ready{return Err(VgpuError::DeviceLost);}
+  let limit=self.caps.ok_or(VgpuError::DeviceLost)?.max_command_bytes as usize;
+  if commands.len()>limit{return Err(VgpuError::CommandTooLarge);}
   self.queue.submit(commands,&mut self.resources)
  }
  pub fn pump(&mut self)->Result<usize,VgpuError>{
