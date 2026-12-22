@@ -1113,6 +1113,16 @@ pub extern "C" fn _start() -> ! {
     initialize_hhdm();
     initialize_physical_allocator();
     initialize_framebuffer_splash();
+    // Draw the graphical workspace after boot diagnostics so serial logging
+    // does not overwrite the first desktop frame.
+    desktop_render();
+    let display_height = unsafe { read_volatile(core::ptr::addr_of!(DISPLAY_HEIGHT)) };
+    if display_height >= 180 {
+        unsafe {
+            write_volatile(core::ptr::addr_of_mut!(DISPLAY_CURSOR_X), 32);
+            write_volatile(core::ptr::addr_of_mut!(DISPLAY_CURSOR_Y), display_height - 112);
+        }
+    }
     serial_write("SATANX-OS: early boot services initialized\n");
     terminal_loop()
 }
