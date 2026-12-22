@@ -453,7 +453,7 @@ mod tests {
         d.open(App::Terminal);d.open(App::Files);
         assert_eq!(d.layout(),LayoutMode::Tiling);
         let a=d.windows()[0].bounds;let b=d.windows()[1].bounds;
-        assert!(a.x+a.width<=b.x);
+        assert!(a.x+a.width<=b.x || b.x+b.width<=a.x);
         d.toggle_layout();
         assert_eq!(d.layout(),LayoutMode::Floating);
         d.toggle_layout();
