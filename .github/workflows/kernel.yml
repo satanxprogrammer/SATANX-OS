@@ -22,7 +22,7 @@ jobs:
       - name: Install image and emulator tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y xorriso qemu-system-x86
+          sudo apt-get install -y xorriso qemu-system-x86 ovmf
 
       - name: Build freestanding kernel
         run: cargo build --release -p satanx-kernel --target x86_64-unknown-none
@@ -108,6 +108,32 @@ jobs:
           grep -F "relative-data" qemu-serial.log
           grep -F "root-path-ok" qemu-serial.log
           grep -F "usage: cat PATH" qemu-serial.log
+          grep -F "Memory map validation: passed" qemu-serial.log
+          grep -F "kind=" qemu-serial.log
+          grep -F "base=0x" qemu-serial.log
+          grep -F "length=0x" qemu-serial.log
+
+      - name: Boot ISO through UEFI firmware in QEMU
+        run: |
+          test -f /usr/share/OVMF/OVMF_CODE.fd
+          set +e
+          printf 'uname\\r\\nmem\\r\\n' | timeout 10s qemu-system-x86_64 \\
+            -machine q35 -m 512M -smp 2 \\
+            -bios /usr/share/OVMF/OVMF_CODE.fd \\
+            -cdrom satanx-os.iso -boot d \\
+            -display none -serial stdio -monitor none \\
+            -no-reboot -no-shutdown > qemu-uefi-serial.log 2>&1
+          qemu_status=$?
+          set -e
+          if [ "$qemu_status" -ne 124 ] && [ "$qemu_status" -ne 0 ]; then
+            cat qemu-uefi-serial.log
+            exit "$qemu_status"
+          fi
+          cat qemu-uefi-serial.log
+          grep -F "SATANX-OS: Limine handoff reached" qemu-uefi-serial.log
+          grep -F "SATANX-OS: early boot services initialized" qemu-uefi-serial.log
+          grep -F "Memory map validation: passed" qemu-uefi-serial.log
+          grep -F "SATANX-OS x86_64 freestanding-kernel" qemu-uefi-serial.log
 
       - uses: actions/upload-artifact@v4
         with:
