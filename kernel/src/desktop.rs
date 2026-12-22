@@ -328,6 +328,18 @@ impl Desktop {
         self.count+=1; self.focus(self.count-1);
         DesktopAction::Launch(app)
     }
+    /// Clicking the dock icon for the active app toggles its window off.
+    /// Clicking another or minimized app focuses/restores it.
+    pub fn activate_from_dock(&mut self,app:App)->DesktopAction {
+        if let Some(i)=self.focused {
+            if self.windows[i].visible
+                && self.windows[i].workspace==self.workspace
+                && self.windows[i].app==app {
+                return self.minimize_focused();
+            }
+        }
+        self.open(app)
+    }
     pub fn minimize_focused(&mut self)->DesktopAction {
         let Some(i)=self.focused else{return DesktopAction::None};
         self.windows[i].visible=false;
@@ -442,7 +454,7 @@ impl Desktop {
             let slot=((x.saturating_sub(dock_left))/66).min(4);
             if x>=dock_left && x<dock_left+5*66 {
                 let app=match slot {0=>App::Terminal,1=>App::Files,2=>App::Browser,3=>App::Settings,_=>App::Monitor};
-                return self.open(app);
+                return self.activate_from_dock(app);
             }
         }
         if y<38 && x>=sw.saturating_sub(220) {
@@ -669,6 +681,22 @@ mod tests {
         assert_eq!(d.windows()[1].app,App::Terminal);
         d.focus_next();
         assert_eq!(d.windows()[1].app,App::Files);
+    }
+    #[test] fn clicking_focused_dock_app_minimizes_it() {
+        let mut d=Desktop::new(1280,800);
+        d.open(App::Terminal);
+        assert_eq!(d.activate_from_dock(App::Terminal),DesktopAction::Redraw);
+        assert!(!d.windows()[0].visible);
+        assert_eq!(d.focused_index(),None);
+    }
+    #[test] fn clicking_other_dock_app_focuses_without_minimizing_current() {
+        let mut d=Desktop::new(1280,800);
+        d.open(App::Terminal);
+        d.open(App::Files);
+        assert_eq!(d.activate_from_dock(App::Terminal),DesktopAction::Redraw);
+        assert!(d.windows()[0].visible);
+        assert_eq!(d.windows()[1].app,App::Terminal);
+        assert_eq!(d.focused_index(),Some(1));
     }
     #[test] fn minimized_window_can_be_restored_from_dock() {
         let mut d=Desktop::new(1280,800);
