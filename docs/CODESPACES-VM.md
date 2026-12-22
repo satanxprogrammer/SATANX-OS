@@ -23,7 +23,7 @@ From the repository root:
 bash scripts/codespace-vm.sh
 ```
 
-The script downloads the verified boot artifact from GitHub Actions run `51087798838` if `satanx-os.iso` is not already in the workspace. To use another ISO file, pass its path:
+With no ISO argument, the script always downloads the artifact from the latest successful `kernel.yml` run on `main` and replaces the workspace copy. This avoids accidentally booting a stale ISO left by an earlier test. To use a deliberately selected ISO file, pass its path: To use another ISO file, pass its path:
 
 ```bash
 bash scripts/codespace-vm.sh /path/to/satanx-os.iso
