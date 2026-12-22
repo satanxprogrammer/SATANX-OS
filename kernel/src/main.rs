@@ -644,7 +644,7 @@ fn run_heap_self_test(){
  if first.is_null()||second.is_null(){
   if !first.is_null(){unsafe{GlobalAlloc::dealloc(&heap::ALLOCATOR,first,a);}}
   if !second.is_null(){unsafe{GlobalAlloc::dealloc(&heap::ALLOCATOR,second,b);}}
-  serial_write("Heap test: FAIL (allocation failed)\\n");return;
+  serial_write("Heap test: FAIL (allocation failed)\n");return;
  }
  unsafe{
   core::ptr::write_volatile(first,0xa5);
@@ -655,8 +655,8 @@ fn run_heap_self_test(){
   &&unsafe{core::ptr::read_volatile(second)}==0x5a;
  unsafe{GlobalAlloc::dealloc(&heap::ALLOCATOR,first,a);GlobalAlloc::dealloc(&heap::ALLOCATOR,second,b);}
  let reclaimed=heap::ALLOCATOR.used()==0;
- if valid&&reclaimed{serial_write("Heap test: PASS (alignment, allocation, data, free, coalesce)\\n");}
- else{serial_write("Heap test: FAIL (alignment, data integrity, or reclamation)\\n");}
+ if valid&&reclaimed{serial_write("Heap test: PASS (alignment, allocation, data, free, coalesce)\n");}
+ else{serial_write("Heap test: FAIL (alignment, data integrity, or reclamation)\n");}
 }
 
 fn run_virtual_memory_self_test(){
