@@ -53,7 +53,7 @@ pub enum VgpuError{
  ResourceTableFull,ResourceBudgetExceeded,ResourceBusy,InvalidResourceSize,
  CommandTooLarge,CommandTruncated,TooManyCommands,UnknownOpcode,
  InvalidCommandSize,InvalidSequence,UnsupportedFlags,WrongResourceKind,
- InvalidDrawCount,QueueFull,InvalidFence,
+ InvalidDrawCount,QueueFull,InvalidFence,InvalidSurface,
 }
 
 pub struct ResourceTable{entries:[Resource;MAX_RESOURCES],budget:u64,used:u64}
@@ -276,5 +276,54 @@ mod queue_tests{
   queue.reset(&mut resources);
   assert_eq!(resources.validate(handle,ResourceKind::Buffer),Err(VgpuError::StaleHandle));
   assert_eq!(queue.pending_batches(),0);
+ }
+}
+
+/// Bounds-checked CPU 2D surface used by the software fallback and UI layer.
+/// This is not a 3D shader implementation and never reports GPU acceleration.
+pub struct SoftwareSurface<'a>{pixels:&'a mut [u32],width:u32,height:u32,stride:u32}
+impl<'a> SoftwareSurface<'a>{
+ pub fn new(pixels:&'a mut [u32],width:u32,height:u32,stride:u32)->Result<Self,VgpuError>{
+  if width==0||height==0||stride<width{return Err(VgpuError::InvalidSurface);}
+  let required=(stride as usize).checked_mul(height as usize-1)
+   .and_then(|v|v.checked_add(width as usize)).ok_or(VgpuError::InvalidSurface)?;
+  if required>pixels.len(){return Err(VgpuError::InvalidSurface);}
+  Ok(Self{pixels,width,height,stride})
+ }
+ pub fn dimensions(&self)->(u32,u32){(self.width,self.height)}
+ pub fn clear(&mut self,argb:u32){
+  for y in 0..self.height as usize{
+   let start=y*self.stride as usize;
+   self.pixels[start..start+self.width as usize].fill(argb);
+  }
+ }
+ pub fn fill_rect(&mut self,x:i32,y:i32,width:u32,height:u32,argb:u32){
+  if width==0||height==0{return;}
+  let x0=(x as i64).max(0).min(self.width as i64) as usize;
+  let y0=(y as i64).max(0).min(self.height as i64) as usize;
+  let x1=(x as i64+width as i64).max(0).min(self.width as i64) as usize;
+  let y1=(y as i64+height as i64).max(0).min(self.height as i64) as usize;
+  if x0>=x1||y0>=y1{return;}
+  for row in y0..y1{
+   let start=row*self.stride as usize+x0;
+   self.pixels[start..start+(x1-x0)].fill(argb);
+  }
+ }
+}
+
+#[cfg(test)]
+mod software_tests{
+ use super::*;
+ #[test]fn surface_rejects_invalid_stride_and_size(){
+  let mut p=[0u32;16];assert_eq!(SoftwareSurface::new(&mut p,4,4,3).err(),Some(VgpuError::InvalidSurface));
+  let mut p=[0u32;8];assert_eq!(SoftwareSurface::new(&mut p,4,4,4).err(),Some(VgpuError::InvalidSurface));
+ }
+ #[test]fn clear_and_clipped_rect_respect_stride(){
+  let mut p=[0u32;12];let mut s=SoftwareSurface::new(&mut p,3,3,4).unwrap();
+  s.clear(0xff000000);s.fill_rect(-1,1,3,2,0xffff0000);
+  assert_eq!(&p[0..3],&[0xff000000;3]);
+  assert_eq!(&p[4..7],&[0xffff0000,0xffff0000,0xff000000]);
+  assert_eq!(&p[8..11],&[0xffff0000,0xffff0000,0xff000000]);
+  assert_eq!(p[3],0);
  }
 }
