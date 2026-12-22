@@ -30,7 +30,7 @@ The [SATANX programming language and compiler](https://github.com/satanxprogramm
 - [x] Basic QEMU terminal input/command regression suite passing in CI
 - [x] QEMU shell regressions for relative paths, repeated separators, parent traversal, and missing `cat` arguments (BIOS boot test passed)
 - [ ] UEFI firmware boot verification (QEMU/OVMF test added; awaiting successful run)\n- [ ] VMware and VirtualBox boot/display/serial-input verification (manual procedure in [docs/VM_TESTING.md](docs/VM_TESTING.md))
-- [x] Complete Limine memory-map region reporting and range validation (all-entry count assertion pending CI)\n- [ ] Memory manager, interrupts, scheduler, and userspace
+- [x] Complete Limine memory-map region reporting and range validation (all entries verified in BIOS QEMU CI)\n- [ ] Memory manager, interrupts, scheduler, and userspace
 - [ ] SATANX VGPU and adapter-specific backends
 - [ ] Desktop compositor, window manager, and customization system
 - [ ] Java/LWJGL/OpenGL compatibility for Minecraft
