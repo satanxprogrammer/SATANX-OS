@@ -953,7 +953,7 @@ fn desktop_render_theme(palette:desktop::Palette) {
             if active{0x00081218}else{0x00a9bbd0});
     }
     display_draw_text(address,pitch,width,height,width/2-42,18,"WORKSPACE  01",0x00a9bbd0);
-    display_draw_text(address,pitch,width,height,width.saturating_sub(76),18,"●  SW",0x008da8bf);
+    display_draw_text(address,pitch,width,height,width.saturating_sub(76),18,"GPU  SW",0x008da8bf);
 
     // Minimal desktop identity; keep the workspace open rather than filling it with fake app tiles.
     let left=width/2-270;
@@ -964,25 +964,25 @@ fn desktop_render_theme(palette:desktop::Palette) {
     display_draw_text(address,pitch,width,height,left,top+88,"SUPER + SPACE  /  OPEN LAUNCHER",0x007f96ad);
 
     // Centered translucent dock with generous spacing and crisp vector glyphs.
-    let dock_w=390u64;
+    let dock_w=380u64;
     let dock_x=width/2-dock_w/2;
-    let dock_y=height.saturating_sub(76);
+    let dock_y=height.saturating_sub(70);
     display_blend_round_rect(address,pitch,width,height,dock_x,dock_y,dock_w,58,19,0x00192332,232);
     display_fill_round_rect(address,pitch,width,height,dock_x+18,dock_y+1,dock_w-36,1,1,0x00465b70);
     let dock_apps=[desktop::App::Terminal,desktop::App::Files,desktop::App::Browser,desktop::App::Settings,desktop::App::Monitor];
     for i in 0..5u64 {
-        let x=dock_x+25+i*68;
+        let x=dock_x+24+i*66;
         display_fill_round_rect(address,pitch,width,height,x,dock_y+10,42,38,12,
             if i==0{0x0030445a}else{0x00243142});
         desktop_draw_app_icon(address,pitch,width,height,x+9,dock_y+17,24,dock_apps[i as usize] as u8-1,
             if i==0{0x0039d5ff}else{0x00c5d4e3});
-        display_fill_round_rect(address,pitch,width,height,x+18,dock_y+51,6,2,1,
+        display_fill_round_rect(address,pitch,width,height,x+18,dock_y+49,6,2,1,
             if i==0{0x0039d5ff}else{0x0060788d});
     }
 
     // Launcher affordance matches the existing bottom-left pointer hit target.
-    display_blend_round_rect(address,pitch,width,height,16,height.saturating_sub(67),82,38,12,0x00192332,232);
-    display_draw_text(address,pitch,width,height,29,height.saturating_sub(54),"MENU",0x00dce6f0);
+    display_blend_round_rect(address,pitch,width,height,16,height.saturating_sub(60),82,42,12,0x00192332,232);
+    display_draw_text(address,pitch,width,height,29,height.saturating_sub(45),"MENU",0x00dce6f0);
     display_draw_text(address,pitch,width,height,18,height.saturating_sub(18),"SATANX  |  X86_64",0x007f96ad);
 }
 const POINTER_MASK: [u16; 18] = [
