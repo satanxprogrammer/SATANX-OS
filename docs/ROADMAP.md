@@ -50,8 +50,8 @@ The implementation order is intentionally desktop-first:
 2. Complete the remaining Stage 2 kernel services.
 3. Complete Stage 3 VGPU, graphics-device backends, and low-memory desktop support.
 4. Complete Stage 4 userspace and system platform.
-5. Build the full core application suite, including a real browser, on top of the completed userspace and graphics APIs.
-6. Complete Stage 5 Java/LWJGL/OpenGL and Minecraft compatibility work.
+5. Complete Stage 5 Java/LWJGL/OpenGL and Minecraft compatibility work.
+6. Build the full core application suite, including a real browser, after Stages 2–5 are complete.
 
 A desktop mockup, placeholder application panel, or static framebuffer scene does not satisfy the desktop milestone. The desktop is complete only when it has a real window server/compositor, usable keyboard and pointer input, working window management, persistent settings, and a coherent default shell. Applications are complete only when their underlying services work; a browser requires a network stack, TLS, HTML/CSS layout, JavaScript runtime, storage, and a functional tab/navigation UI.
 
@@ -119,7 +119,16 @@ The VGPU is SATANX-OS's own graphics API, resource model, and command/runtime la
 - [ ] Authorized penetration-testing toolkit with clear permission boundaries
 - [ ] SATANX compiler/tooling as an optional supported development environment
 
-## Stage 4.5 — core applications (after userspace)
+## Stage 5 — gaming and compatibility
+
+- [ ] Java 17-compatible runtime
+- [ ] LWJGL platform integration
+- [ ] OpenGL compatibility layer required by Minecraft Java Edition 1.20.1
+- [ ] Hardware-accelerated VGPU backends on supported physical and virtual adapters
+- [ ] Minecraft launch, rendering, input, audio, and networking tests
+- [ ] Repeatable real-hardware and VM benchmarks against the stated 100+ FPS / highest-settings / 512 MiB target
+
+## Stage 6 — fully functional applications and browser
 
 - [ ] Native terminal emulator with PTY/process integration, tabs, scrollback, fonts, and copy/paste.
 - [ ] File manager with real filesystem mounts, navigation, search, file operations, and removable media.
@@ -131,15 +140,6 @@ The VGPU is SATANX-OS's own graphics API, resource model, and command/runtime la
 - [ ] Browser engine: HTML parsing, CSS layout/painting, accessibility tree, JavaScript runtime, cookies, cache, and origin isolation.
 - [ ] Browser security: sandboxed renderer/process model, same-origin policy, content security controls, safe downloads, and update process.
 - [ ] Automated app integration tests and real-site compatibility/security testing.
-
-## Stage 5 — gaming and compatibility
-
-- [ ] Java 17-compatible runtime
-- [ ] LWJGL platform integration
-- [ ] OpenGL compatibility layer required by Minecraft Java Edition 1.20.1
-- [ ] Hardware-accelerated VGPU backends on supported physical and virtual adapters
-- [ ] Minecraft launch, rendering, input, audio, and networking tests
-- [ ] Repeatable real-hardware and VM benchmarks against the stated 100+ FPS / highest-settings / 512 MiB target
 
 ## Completion rules
 
