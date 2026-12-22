@@ -132,6 +132,17 @@ impl Desktop {
         }
         DesktopAction::Redraw
     }
+    pub fn focus_next(&mut self)->DesktopAction {
+        let candidates:usize=(0..self.count).filter(|i|self.windows[*i].visible&&self.windows[*i].workspace==self.workspace).count();
+        if candidates==0{return DesktopAction::None;}
+        let current=self.focused;
+        let next=match current {
+            Some(i)=>(i+1..self.count).find(|n|self.windows[*n].visible&&self.windows[*n].workspace==self.workspace)
+                .or_else(||(0..=i).find(|n|self.windows[*n].visible&&self.windows[*n].workspace==self.workspace)),
+            None=>(0..self.count).find(|n|self.windows[*n].visible&&self.windows[*n].workspace==self.workspace),
+        };
+        if let Some(i)=next {self.focus(i);DesktopAction::Redraw}else{DesktopAction::None}
+    }
     pub fn close_focused(&mut self)->DesktopAction {
         let Some(i)=self.focused else{return DesktopAction::None};
         for n in i..self.count-1 { self.windows[n]=self.windows[n+1]; }
