@@ -868,6 +868,8 @@ fn desktop_render_all(state:&desktop::Desktop) {
     let w=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_WIDTH))};
     let h=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_HEIGHT))};
     let p=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_PITCH))};
+    display_draw_text(a,p,w,h,w.saturating_sub(285),13,
+        if state.layout()==desktop::LayoutMode::Tiling{"TILING"}else{"FLOAT"},0x0039_d5ff);
     for i in 0..4u64 {
         let x=w.saturating_sub(220)+i*48;
         display_fill_rect(a,p,w,h,x,7,34,24,if i==state.workspace() as u64{0x0039_526e}else{0x001b_2a3d});
@@ -1369,6 +1371,10 @@ fn terminal_loop() -> ! {
                         }
                         0x39 => {
                             let _=desktop_state.key(b'l');
+                            cursor_hide();desktop_render_all(&desktop_state);cursor_draw();
+                        }
+                        0x22 => {
+                            let _=desktop_state.toggle_layout();
                             cursor_hide();desktop_render_all(&desktop_state);cursor_draw();
                         }
                         _=>{}
