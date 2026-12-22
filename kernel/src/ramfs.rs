@@ -26,7 +26,7 @@ impl RamFs {
         self.nodes.iter().position(|n| n.used && n.path() == path)
     }
     fn create(&mut self, path: &str, directory: bool) -> Result<(), &'static str> {
-        if path == "/" || !path.starts_with('/') || path.len() >= PATH_CAP || path.ends_with('/') || path.split('/').any(|p| p.is_empty() || p=="." || p=="..") { return Err("invalid path"); }
+        if path == "/" || !path.starts_with('/') || path.len() >= PATH_CAP || path.ends_with('/') || path[1..].split('/').any(|p| p.is_empty() || p=="." || p=="..") { return Err("invalid path"); }
         if self.find(path).is_some() { return Err("already exists"); }
         let parent = match path.rfind('/') { Some(0) => "/", Some(i) => &path[..i], _ => "/" };
         let pi = self.find(parent).ok_or("parent directory does not exist")?;
