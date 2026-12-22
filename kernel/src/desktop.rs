@@ -242,9 +242,9 @@ impl Desktop {
         }
         if y>=sh.saturating_sub(62) {
             if x<100{return Some(HoverTarget::LauncherButton);}
-            let left=sw/2-155+18;
-            if x>=left&&x<left+5*58 {
-                let slot=((x-left)/58).min(4);
+            let left=sw/2-166;
+            if x>=left&&x<left+5*66 {
+                let slot=((x-left)/66).min(4);
                 return Some(HoverTarget::Dock(match slot{0=>App::Terminal,1=>App::Files,2=>App::Browser,3=>App::Settings,_=>App::Monitor}));
             }
         }
@@ -374,8 +374,9 @@ impl Desktop {
         }
         if y>=sh.saturating_sub(62) {
             if x<100 { self.launcher_open=true; return DesktopAction::Redraw; }
-            let slot=((x.saturating_sub(sw/2-170))/64).min(4);
-            if x>=sw/2-170 && x<=sw/2+170 {
+            let dock_left=sw/2-166;
+            let slot=((x.saturating_sub(dock_left))/66).min(4);
+            if x>=dock_left && x<dock_left+5*66 {
                 let app=match slot {0=>App::Terminal,1=>App::Files,2=>App::Browser,3=>App::Settings,_=>App::Monitor};
                 return self.open(app);
             }
