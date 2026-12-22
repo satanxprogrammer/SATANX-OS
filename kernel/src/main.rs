@@ -14,6 +14,7 @@ mod sync;
 mod paging;
 mod scheduler;
 mod vgpu;
+mod pci;
 
 const COM1: u16 = 0x3F8;
 const LIMINE_COMMON_MAGIC_0: u64 = 0xc7b1_dd30_df4c_8b88;
@@ -537,6 +538,7 @@ fn execute_command(line: &str, cwd: &mut [u8; 96], cwd_len: &mut usize) {
         "schedtest" => run_scheduler_self_test(),
         "vmtest" => run_virtual_memory_self_test(),
         "heaptest" => run_heap_self_test(),
+        "pci" => run_pci_enumeration(),
         "timer" => {
             serial_write("PIT ticks: ");
             serial_write_u64(timer::ticks());
@@ -634,6 +636,27 @@ fn execute_command(line: &str, cwd: &mut [u8; 96], cwd_len: &mut usize) {
 
 
 
+
+
+fn run_pci_enumeration(){
+ let mut total=0u64;let mut displayed=0u64;
+ pci::enumerate(|device|{
+  total=total.saturating_add(1);
+  if displayed<64{
+   serial_write("PCI ");serial_write_u64(device.bus as u64);serial_write(":");
+   serial_write_u64(device.slot as u64);serial_write(".");serial_write_u64(device.function as u64);
+   serial_write(" vendor=");serial_write_hex(device.vendor_id as u64);
+   serial_write(" device=");serial_write_hex(device.device_id as u64);
+   serial_write(" class=");serial_write_hex(device.class_code as u64);
+   serial_write(":");serial_write_hex(device.subclass as u64);
+   if device.is_display_controller(){serial_write(" [display]");}
+   if device.vendor_id==0x1af4{serial_write(" [virtio]");}
+   serial_write("\\n");displayed+=1;
+  }
+ });
+ serial_write("PCI enumeration complete: devices=");serial_write_u64(total);
+ serial_write(" displayed=");serial_write_u64(displayed);serial_write("\\n");
+}
 
 fn run_heap_self_test(){
  use core::alloc::{GlobalAlloc,Layout};
