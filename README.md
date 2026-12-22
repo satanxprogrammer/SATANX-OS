@@ -20,7 +20,7 @@ The [SATANX programming language and compiler](https://github.com/satanxprogramm
 - [x] Dedicated OS repository and Rust workspace
 - [x] Freestanding x86-64 kernel entry point
 - [x] COM1 serial diagnostics
-- [x] Limine framebuffer and memory-map request structures
+- [x] Limine framebuffer and memory-map request structures\n- [x] Limine bootloader handoff and hybrid BIOS/UEFI ISO assembly (BIOS boot verified in QEMU)
 - [x] Initial framebuffer splash fill
 - [x] Interactive COM1 serial terminal with line input, backspace, Ctrl+C, and bounded input
 - [x] Built-in commands: help, clear, echo, uname, version, mem, pwd, cd, ls, mkdir, touch, cat, write, rm, and run demo
@@ -28,9 +28,9 @@ The [SATANX programming language and compiler](https://github.com/satanxprogramm
 - [ ] Persistent disk filesystem and block-device drivers
 - [ ] Arbitrary ELF executable loading and process execution
 - [x] Basic QEMU terminal input/command regression suite passing in CI
-- [ ] Extended relative-path, repeated-separator, and parent-traversal regression cases (added; awaiting CI)
-- [ ] VMware and VirtualBox boot/display/input verification
-- [ ] Memory manager, interrupts, scheduler, and userspace
+- [x] QEMU shell regressions for relative paths, repeated separators, parent traversal, and missing `cat` arguments (BIOS boot test passed)
+- [ ] UEFI firmware boot verification (QEMU/OVMF test added; awaiting successful run)\n- [ ] VMware and VirtualBox boot/display/serial-input verification (manual procedure in [docs/VM_TESTING.md](docs/VM_TESTING.md))
+- [x] Complete Limine memory-map region reporting and range validation (all-entry count assertion pending CI)\n- [ ] Memory manager, interrupts, scheduler, and userspace
 - [ ] SATANX VGPU and adapter-specific backends
 - [ ] Desktop compositor, window manager, and customization system
 - [ ] Java/LWJGL/OpenGL compatibility for Minecraft
