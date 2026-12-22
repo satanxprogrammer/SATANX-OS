@@ -205,7 +205,7 @@ pub fn initialize() {
 pub extern "C" fn interrupt_dispatch(vector: u64, error_code: u64) {
     if vector == 32 {
         super::timer::on_interrupt();
-        super::outb(0x20, 0x20);
+        unsafe { super::outb(0x20, 0x20); }
         return;
     }
 
