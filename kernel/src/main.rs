@@ -1111,11 +1111,6 @@ fn desktop_render_all(state:&desktop::Desktop) {
             let dock_x=w/2-155;
             display_fill_round_rect(a,p,w,h,dock_x+18+slot*58,h-56,30,28,7,palette.accent_surface);
         }
-        Some(desktop::HoverTarget::LauncherItem(app))=>{
-            let slot=app as u8 as u64-1;
-            let py=h.saturating_sub(330);
-            display_fill_round_rect(a,p,w,h,30,py+48+slot*50,276,44,8,palette.accent_surface);
-        }
         _=>{}
     }
     for win in state.windows() {
@@ -1125,7 +1120,7 @@ fn desktop_render_all(state:&desktop::Desktop) {
         display_fill_round_rect(a,p,w,h,r.x,r.y,r.width,r.height,12,if win.focused{palette.surface}else{palette.surface});
         display_fill_round_rect(a,p,w,h,r.x,r.y,r.width,desktop::TITLE_HEIGHT+10,12,if win.focused{palette.titlebar}else{palette.titlebar});
         display_fill_rect(a,p,w,h,r.x,r.y+desktop::TITLE_HEIGHT,r.width,8,if win.focused{palette.surface}else{palette.surface});
-        display_fill_rect(a,p,w,h,r.x,r.y,3,r.height,if win.focused{palette.accent}else{palette.border});
+        display_fill_rect(a,p,w,h,r.x,r.y,3,r.height,if win.focused||state.hovered()==Some(desktop::HoverTarget::Window(win.app)){palette.accent}else{palette.border});
         display_draw_text(a,p,w,h,r.x+18,r.y+13,win.app.title(),palette.text);
         let hot_min=state.hovered()==Some(desktop::HoverTarget::WindowMinimize(win.app));
         let hot_max=state.hovered()==Some(desktop::HoverTarget::WindowMaximize(win.app));
@@ -1199,7 +1194,9 @@ fn desktop_render_all(state:&desktop::Desktop) {
         display_draw_text(a,p,w,h,34,py+14,"APPLICATIONS",palette.accent);
         let labels=["TERMINAL","FILES","WEB BROWSER","SETTINGS","SYSTEM MONITOR"];
         for i in 0..5u64 {
-            display_fill_rect(a,p,w,h,30,py+48+i*50,276,44,palette.surface_alt);
+            let app=match i{0=>desktop::App::Terminal,1=>desktop::App::Files,2=>desktop::App::Browser,3=>desktop::App::Settings,_=>desktop::App::Monitor};
+            let hot=state.hovered()==Some(desktop::HoverTarget::LauncherItem(app));
+            display_fill_round_rect(a,p,w,h,30,py+48+i*50,276,44,8,if hot{palette.accent_surface}else{palette.surface_alt});
             desktop_draw_app_icon(a,p,w,h,40,py+58+i*50,24,i as u8,palette.accent);
             display_draw_text(a,p,w,h,76,py+65+i*50,labels[i as usize],palette.text);
         }
