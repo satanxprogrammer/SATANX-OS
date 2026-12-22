@@ -922,77 +922,66 @@ fn desktop_render_theme(palette:desktop::Palette) {
     let pitch=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_PITCH))};
     if address.is_null()||width<640||height<400{return;}
 
-    // A restrained, smooth desktop backdrop. Keep the geometry abstract: no pixel-art tiles.
+    // Full-resolution atmospheric wallpaper: smooth diagonal colour field,
+    // restrained depth shapes, and no tiled or pixel-art motifs.
     for y in 0..height {
-        let t=(y.saturating_mul(255)/height.max(1)) as u32;
-        let top=0x00080d18u32;
-        let bottom=0x00131d2d;
-        let channel=|shift:u32|((((top>>shift)&255)*(255-t)+((bottom>>shift)&255)*t)/255)<<shift;
-        display_fill_rect(address,pitch,width,height,0,y,width,1,channel(16)|channel(8)|channel(0));
+        let vertical=y.saturating_mul(150)/height.max(1);
+        for x in 0..width {
+            let horizontal=x.saturating_mul(42)/width.max(1);
+            let lift=(width.saturating_sub(x).min(y).saturating_mul(12)/width.max(1)).min(12);
+            let r=7+horizontal/5+lift/3;
+            let g=12+vertical/5+horizontal/4+lift/2;
+            let b=23+vertical/3+horizontal/2+lift;
+            let color=((r.min(255) as u32)<<16)|((g.min(255) as u32)<<8)|b.min(255) as u32;
+            display_fill_rect(address,pitch,width,height,x,y,1,1,color);
+        }
     }
-    // Large translucent shapes create depth without expensive per-pixel effects.
-    display_blend_round_rect(address,pitch,width,height,width*5/8,height/8,width/2,height/2,150,0x00102f48,72);
-    display_blend_round_rect(address,pitch,width,height,width/8,height*3/5,width/2,height/3,120,0x0013263d,58);
-    display_blend_round_rect(address,pitch,width,height,width/3,height/3,width/2,height/2,180,0x00101b30,45);
+    display_blend_round_rect(address,pitch,width,height,width*55/100,height/10,width*55/100,height*58/100,220,0x00133d59,34);
+    display_blend_round_rect(address,pitch,width,height,width/12,height*48/100,width*52/100,height*45/100,190,0x00102d4a,34);
+    display_blend_round_rect(address,pitch,width,height,width*35/100,height*32/100,width*48/100,height*55/100,240,0x001b2449,22);
+    display_draw_line(address,pitch,width,height,(width*58/100) as i64,(height*22/100) as i64,(width*92/100) as i64,(height*62/100) as i64,0x001b3a52);
+    display_draw_line(address,pitch,width,height,(width*63/100) as i64,(height*16/100) as i64,(width*96/100) as i64,(height*55/100) as i64,0x00152e46);
 
-    // Waybar-like panel: compact workspace strip, centered session label, status cluster.
-    display_blend_round_rect(address,pitch,width,height,10,7,width.saturating_sub(20),34,10,palette.topbar,244);
-    display_fill_round_rect(address,pitch,width,height,18,12,24,24,7,0x0039d5ff);
-    display_draw_text(address,pitch,width,height,25,18,"S",0x00081218);
-    display_draw_text(address,pitch,width,height,52,18,"SATANX",0x00f2f6fc);
-    display_draw_text(address,pitch,width,height,130,18,"DESKTOP",0x008da8bf);
+    // Compact floating top panel, inspired by modern Waybar/Hyprland layouts.
+    display_blend_round_rect(address,pitch,width,height,12,8,width.saturating_sub(24),38,13,0x00101828,226);
+    display_fill_round_rect(address,pitch,width,height,22,15,24,24,8,palette.accent);
+    display_draw_text(address,pitch,width,height,29,21,"S",0x00081218);
+    display_draw_text(address,pitch,width,height,58,21,"SATANX",palette.text);
+    display_draw_text(address,pitch,width,height,132,21,"DESKTOP",palette.muted);
 
-    let ws_left=width.saturating_sub(220);
+    let ws_left=width/2-108;
     for i in 0..4u64 {
-        let x=ws_left+i*48;
+        let x=ws_left+i*52;
         let active=i==0;
-        display_fill_round_rect(address,pitch,width,height,x,12,38,24,7,
-            if active{0x0039d5ff}else{0x00233348});
+        display_fill_round_rect(address,pitch,width,height,x,14,42,26,9,if active{palette.accent_surface}else{0x00202c40});
         let digit=[b'1'+i as u8];
-        display_draw_text(address,pitch,width,height,x+15,18,core::str::from_utf8(&digit).unwrap_or("1"),
-            if active{0x00081218}else{0x00a9bbd0});
+        display_draw_text(address,pitch,width,height,x+17,21,core::str::from_utf8(&digit).unwrap_or("1"),if active{palette.accent}else{palette.muted});
     }
-    display_draw_text(address,pitch,width,height,width/2-42,18,"WORKSPACE  01",0x00a9bbd0);
-    display_draw_text(address,pitch,width,height,width.saturating_sub(76),18,"GPU  SW",0x008da8bf);
+    display_draw_text(address,pitch,width,height,width.saturating_sub(166),21,"VGPU  •  SW",palette.muted);
 
-    // Spacious welcome surface: restrained hierarchy, no pixel-art tiles or fake app content.
-    let left=width/2-270;
-    let top=height/2-112;
-    display_blend_round_rect(address,pitch,width,height,left-28,top-26,570,214,20,0x00101d2c,112);
-    display_fill_round_rect(address,pitch,width,height,left-28,top-26,3,214,2,0x0039d5ff);
-    display_draw_text(address,pitch,width,height,left,top,"Welcome to SATANX",0x00f2f6fc);
-    display_fill_round_rect(address,pitch,width,height,left,top+34,48,3,2,0x0039d5ff);
-    display_draw_text(address,pitch,width,height,left,top+62,"A focused desktop for building things.",0x00c2cfdd);
-    display_draw_text(address,pitch,width,height,left,top+96,"SUPER + SPACE",0x0039d5ff);
-    display_draw_text(address,pitch,width,height,left+142,top+96,"Open the app launcher",0x008da8bf);
-    display_draw_text(address,pitch,width,height,left,top+128,"SUPER + 1..4",0x0039d5ff);
-    display_draw_text(address,pitch,width,height,left+142,top+128,"Switch workspaces",0x008da8bf);
+    // Minimal desktop identity and shortcut hint; keep the canvas uncluttered.
+    let left=width/2-250;
+    let top=height/2-78;
+    display_draw_text(address,pitch,width,height,left,top,"SATANX",palette.text);
+    display_fill_round_rect(address,pitch,width,height,left,top+31,58,3,2,palette.accent);
+    display_draw_text(address,pitch,width,height,left,top+57,"A DESKTOP BUILT FOR FOCUS.",palette.muted);
+    display_draw_text(address,pitch,width,height,left,top+88,"SUPER + SPACE   OPEN APP LAUNCHER",0x008da8bf);
 
-    // Centered translucent dock with generous spacing and crisp vector glyphs.
+    // Centered glass dock; icon hit regions remain aligned with the window manager.
     let dock_w=380u64;
     let dock_x=width/2-dock_w/2;
-    let dock_y=height.saturating_sub(70);
-    display_blend_round_rect(address,pitch,width,height,dock_x,dock_y,dock_w,58,19,0x00192332,232);
+    let dock_y=height.saturating_sub(72);
+    display_blend_round_rect(address,pitch,width,height,dock_x,dock_y,dock_w,58,19,0x00101828,232);
     display_fill_round_rect(address,pitch,width,height,dock_x+18,dock_y+1,dock_w-36,1,1,0x00465b70);
     let dock_apps=[desktop::App::Terminal,desktop::App::Files,desktop::App::Browser,desktop::App::Settings,desktop::App::Monitor];
     for i in 0..5u64 {
         let x=dock_x+24+i*66;
-        display_fill_round_rect(address,pitch,width,height,x,dock_y+10,42,38,12,
-            if i==0{0x0030445a}else{0x00243142});
-        desktop_draw_app_icon(address,pitch,width,height,x+9,dock_y+17,24,dock_apps[i as usize] as u8-1,
-            if i==0{0x0039d5ff}else{0x00c5d4e3});
-        display_fill_round_rect(address,pitch,width,height,x+18,dock_y+49,6,2,1,
-            if i==0{0x0039d5ff}else{0x0060788d});
+        display_fill_round_rect(address,pitch,width,height,x,dock_y+9,42,39,13,if i==0{palette.accent_surface}else{0x00243142});
+        desktop_draw_app_icon(address,pitch,width,height,x+9,dock_y+17,24,dock_apps[i as usize] as u8-1,if i==0{palette.accent}else{0x00c5d4e3});
+        display_fill_round_rect(address,pitch,width,height,x+18,dock_y+50,6,2,1,if i==0{palette.accent}else{0x0060788d});
     }
-
-    // Compact launcher control; the bottom-left hit target remains stable.
-    let menu_x=24u64;
-    let menu_y=height.saturating_sub(58);
-    display_blend_round_rect(address,pitch,width,height,menu_x,menu_y,42,42,14,0x00192332,238);
-    display_fill_round_rect(address,pitch,width,height,menu_x+12,menu_y+12,6,6,2,0x0039d5ff);
-    display_fill_round_rect(address,pitch,width,height,menu_x+23,menu_y+12,6,6,2,0x00c5d4e3);
-    display_fill_round_rect(address,pitch,width,height,menu_x+12,menu_y+23,6,6,2,0x00c5d4e3);
-    display_fill_round_rect(address,pitch,width,height,menu_x+23,menu_y+23,6,6,2,0x00c5d4e3);
+    display_fill_round_rect(address,pitch,width,height,18,height.saturating_sub(60),76,40,12,0x00101828);
+    display_draw_text(address,pitch,width,height,31,height.saturating_sub(45),"MENU",palette.text);
 }
 const POINTER_MASK: [u16; 18] = [
     0x800,0xC00,0xE00,0xF00,0xF80,0xFC0,0xFE0,0xFF0,0xFF8,
