@@ -669,7 +669,7 @@ fn run_software_graphics_demo(){
  let Some(pixel_count)=(fb.pitch/4).checked_mul(fb.height).and_then(|n|usize::try_from(n).ok()) else{
   serial_write("Software renderer: framebuffer size overflow\n");return;
  };
- let pixels=unsafe{core::slice::from_raw_parts_mut(fb.address.cast::<u32>(),pixel_count)};
+ if pixel_count>isize::MAX as usize/core::mem::size_of::<u32>(){serial_write("Software renderer: framebuffer exceeds addressable slice size\n");return;}\n let pixels=unsafe{core::slice::from_raw_parts_mut(fb.address.cast::<u32>(),pixel_count)};
  match vgpu::SoftwareSurface::new(pixels,width,height,stride){
   Ok(mut surface)=>{
    surface.clear(0xff101827);
