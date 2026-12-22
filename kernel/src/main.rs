@@ -79,7 +79,7 @@ static LIMINE_REQUESTS_START: [u64; 4] = [
 
 #[used]
 #[unsafe(link_section = ".limine_requests")]
-static FRAMEBUFFER_REQUEST: FramebufferRequest = FramebufferRequest {
+static mut FRAMEBUFFER_REQUEST: FramebufferRequest = FramebufferRequest {
     id: [
         LIMINE_COMMON_MAGIC_0,
         LIMINE_COMMON_MAGIC_1,
@@ -92,7 +92,7 @@ static FRAMEBUFFER_REQUEST: FramebufferRequest = FramebufferRequest {
 
 #[used]
 #[unsafe(link_section = ".limine_requests")]
-static MEMORY_MAP_REQUEST: MemoryMapRequest = MemoryMapRequest {
+static mut MEMORY_MAP_REQUEST: MemoryMapRequest = MemoryMapRequest {
     id: [
         LIMINE_COMMON_MAGIC_0,
         LIMINE_COMMON_MAGIC_1,
