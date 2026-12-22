@@ -750,7 +750,7 @@ fn initialize_font() {
     let font_data=&include_bytes!(concat!(env!("OUT_DIR"),"/FiraMono-Regular.ttf"))[..];
     let font=match fontdue::Font::from_bytes(font_data,fontdue::FontSettings::default()) {
         Ok(font)=>font,
-        Err(_)=>{serial_write("Graphics: TrueType font load failed; bitmap fallback active\\n");return;}
+        Err(_)=>{serial_write("Graphics: TrueType font load failed; bitmap fallback active\n");return;}
     };
     for code in 32u8..127u8 {
         let (metrics,bitmap)=font.rasterize(code as char,16.0);
@@ -761,7 +761,7 @@ fn initialize_font() {
             write_volatile(core::ptr::addr_of_mut!((*entry).height),metrics.height as u16);
             write_volatile(core::ptr::addr_of_mut!((*entry).xmin),metrics.xmin as i16);
             write_volatile(core::ptr::addr_of_mut!((*entry).ymin),metrics.ymin as i16);
-            write_volatile(core::ptr::addr_of_mut!((*entry).advance),(metrics.advance_width as u16).max(1));
+            write_volatile(core::ptr::addr_of_mut!((*entry).advance),((metrics.advance_width+0.5) as u16).max(1));
             let target=core::ptr::addr_of_mut!((*entry).bitmap).cast::<u8>();
             for (index,value) in bitmap.iter().enumerate() {
                 write_volatile(target.add(index),*value);
@@ -769,7 +769,7 @@ fn initialize_font() {
         }
     }
     unsafe{write_volatile(core::ptr::addr_of_mut!(FONT_READY),true);}
-    serial_write("Graphics: antialiased Fira Mono font loaded\\n");
+    serial_write("Graphics: antialiased Fira Mono font loaded\n");
 }
 
 fn initialize_backbuffer() {
