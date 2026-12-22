@@ -939,8 +939,8 @@ fn desktop_render_all(state:&desktop::Desktop) {
             display_draw_text(a,p,w,h,48,py+65+i*50,labels[i as usize],0x00e6_edf3);
         }
     }
-}
     present_framebuffer();
+}
 
 fn desktop_mouse_click(x:u64,y:u64,w:u64,h:u64,panel:&mut u8) {
     if *panel!=0 {
