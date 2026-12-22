@@ -112,7 +112,7 @@ jobs:
           grep -F "kind=" qemu-serial.log
           grep -F "base=0x" qemu-serial.log
           grep -F "length=0x" qemu-serial.log
-          reported_entries=$(grep -cE '^  \\[[0-9]+\\] kind=' qemu-serial.log)
+          reported_entries=$(awk '/^Limine memory map entries:/ { if (seen++) exit; seen=1; next } seen && /^  \\[[0-9]+\\] kind=/ { count++ } END { print count+0 }' qemu-serial.log)
           expected_entries=$(sed -n 's/^Limine memory map entries: //p' qemu-serial.log | head -n 1)
           test -n "$expected_entries"
           test "$reported_entries" -eq "$expected_entries"
@@ -141,7 +141,7 @@ jobs:
           grep -F "SATANX-OS: Limine handoff reached" qemu-uefi-serial.log
           grep -F "SATANX-OS: early boot services initialized" qemu-uefi-serial.log
           grep -F "Memory map validation: passed" qemu-uefi-serial.log
-          reported_entries=$(grep -cE '^  \\[[0-9]+\\] kind=' qemu-uefi-serial.log)
+          reported_entries=$(awk '/^Limine memory map entries:/ { if (seen++) exit; seen=1; next } seen && /^  \\[[0-9]+\\] kind=/ { count++ } END { print count+0 }' qemu-uefi-serial.log)
           expected_entries=$(sed -n 's/^Limine memory map entries: //p' qemu-uefi-serial.log | head -n 1)
           test -n "$expected_entries"
           test "$reported_entries" -eq "$expected_entries"
