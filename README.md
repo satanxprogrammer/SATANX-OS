@@ -1,17 +1,17 @@
 # SATANX-OS
 
-SATANX-OS is an independent, general-purpose x86-64 operating-system project. **Rust is the primary implementation language for the kernel, drivers, system services, graphics stack, and desktop.** Architecture-specific assembly is used only where required for boot, CPU setup, and other low-level operations.
+SATANX-OS is an independent, general-purpose x86-64 operating-system project. **Rust is the permanent primary implementation language** for its kernel, drivers, system services, graphics stack, and desktop. Architecture-specific assembly is used only where required for boot and CPU operations.
 
-The [SATANX programming language and compiler](https://github.com/satanxprogrammer/SATANX) is a separate project. SATANX-OS does not depend on the SATANX compiler being finished, and Rust is not a temporary placeholder that the OS is expected to replace.
+The [SATANX programming language and compiler](https://github.com/satanxprogrammer/SATANX) is a separate project. SATANX-OS does not depend on that compiler being finished and is not intended to replace Rust with SATANX.
 
 ## Product direction
 
-- Linux-like general-purpose operating system.
-- Attractive, carefully designed default desktop with a tiling workflow inspired by Hyprland.
-- Deep customization for themes, layouts, animations, keybindings, panels, widgets, and workflows.
-- Broad built-in developer, administration, privacy, and cybersecurity tools, including authorized penetration-testing utilities.
-- Rust-first kernel, drivers, system services, compositor, and graphics infrastructure.
-- Long-term compatibility with SATANX as a language users can develop and run software with on SATANX-OS.
+- Linux-like general-purpose OS with a polished, Hyprland-inspired default desktop.
+- Deep customization: themes, layouts, animations, keybindings, panels, widgets, and workflows.
+- Broad built-in developer, administration, privacy, and authorized cybersecurity/penetration-testing tools.
+- Own SATANX VGPU architecture with adapter-specific backends, hardware acceleration where exposed, capability discovery, and a safe fallback.
+- Virtual-machine support is a first-class requirement: VMware, VirtualBox, QEMU/KVM, and other environments with supported virtual devices.
+- Minecraft Java Edition 1.20.1 target: 100+ FPS at highest settings within 512 MiB total RAM. This is an unverified stretch target, not a current capability or guarantee.
 
 ## Current engineering state
 
@@ -22,26 +22,22 @@ The [SATANX programming language and compiler](https://github.com/satanxprogramm
 - [x] COM1 serial diagnostics
 - [x] Limine framebuffer and memory-map request structures
 - [x] Initial framebuffer splash fill
-- [x] Limine boot menu configuration and hybrid ISO build workflow
 - [ ] Successful CI build and QEMU boot verification
-- [ ] Physical memory manager, interrupts, scheduler, and userspace
+- [ ] VMware and VirtualBox boot/display/input verification
+- [ ] Memory manager, interrupts, scheduler, and userspace
+- [ ] SATANX VGPU and adapter-specific backends
 - [ ] Desktop compositor, window manager, and customization system
-- [ ] VGPU, hardware GPU drivers, and OpenGL compatibility
-- [ ] SATANX language tooling and runtime integration
-
-A Limine config and CI image pipeline do not prove that the kernel boots. That claim stays unchecked until QEMU serial output confirms the kernel handoff.
+- [ ] Java/LWJGL/OpenGL compatibility for Minecraft
 
 ## Build locally
-
-Install the Rust x86_64-unknown-none target:
 
     rustup target add x86_64-unknown-none
     cargo build --release -p satanx-kernel --target x86_64-unknown-none
 
-The GitHub Actions workflow builds a hybrid BIOS/UEFI ISO, then attempts a QEMU serial smoke test. A downloadable ISO artifact is published only if the workflow completes successfully.
+See [docs/ROADMAP.md](docs/ROADMAP.md) for milestones, VM compatibility requirements, VGPU design requirements, and benchmark criteria.
 
-## Performance target
+## Memory and gaming target
 
-The user-stated target is Minecraft Java Edition 1.20.1 at 100+ FPS on highest settings within 512 MiB of total RAM. This is an unverified stretch target, not a current capability or guarantee. Any claim of success requires repeatable real-hardware benchmarks, including CPU, GPU, driver, resolution, render distance, JVM heap, total process memory, FPS, 1% lows, and frame times.
+The OS has a 512 MiB total-RAM design target, with earlier planning budgets of 64 MiB for kernel plus essential headless services and 192 MiB for a minimal interactive system. These are goals, not measured results.
 
-See [docs/ROADMAP.md](docs/ROADMAP.md) for implementation milestones and completion criteria.
+Minecraft Java Edition 1.20.1 at 100+ FPS on highest settings within 512 MiB is an explicit, unverified stretch target. Do not claim success without repeatable benchmarks that record host CPU/GPU, hypervisor, virtual adapter, guest allocation, JVM heap, process memory, FPS, 1% lows, and frame times.
