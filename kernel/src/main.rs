@@ -1124,10 +1124,15 @@ fn desktop_render_all(state:&desktop::Desktop) {
         if !win.visible || win.workspace!=state.workspace(){continue;}
         let r=win.bounds;
         display_fill_round_rect(a,p,w,h,r.x+6,r.y+8,r.width,r.height,12,palette.shadow);
-        display_fill_round_rect(a,p,w,h,r.x,r.y,r.width,r.height,12,if win.focused{palette.surface}else{palette.surface});
-        display_fill_round_rect(a,p,w,h,r.x,r.y,r.width,desktop::TITLE_HEIGHT+10,12,if win.focused{palette.titlebar}else{palette.titlebar});
-        display_fill_rect(a,p,w,h,r.x,r.y+desktop::TITLE_HEIGHT,r.width,8,if win.focused{palette.surface}else{palette.surface});
+        let active_surface=if win.focused{palette.surface}else{palette.surface_alt};
+        let active_title=if win.focused{palette.titlebar}else{palette.surface_alt};
+        display_fill_round_rect(a,p,w,h,r.x,r.y,r.width,r.height,12,active_surface);
+        display_fill_round_rect(a,p,w,h,r.x,r.y,r.width,desktop::TITLE_HEIGHT+10,12,active_title);
+        display_fill_rect(a,p,w,h,r.x,r.y+desktop::TITLE_HEIGHT,r.width,8,active_surface);
         display_fill_rect(a,p,w,h,r.x,r.y,3,r.height,if win.focused||state.hovered()==Some(desktop::HoverTarget::Window(win.app)){palette.accent}else{palette.border});
+        if win.focused {
+            display_fill_round_rect(a,p,w,h,r.x+14,r.y+2,r.width.saturating_sub(28),2,1,palette.accent);
+        }
         display_draw_text(a,p,w,h,r.x+18,r.y+13,win.app.title(),palette.text);
         let hot_min=state.hovered()==Some(desktop::HoverTarget::WindowMinimize(win.app));
         let hot_max=state.hovered()==Some(desktop::HoverTarget::WindowMaximize(win.app));
