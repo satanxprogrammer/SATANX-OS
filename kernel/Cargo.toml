@@ -9,3 +9,4 @@ name = "satanx-kernel"
 path = "src/main.rs"
 
 [dependencies]
+fontdue = { version = "0.9.5", default-features = false, features = ["hashbrown"] }
