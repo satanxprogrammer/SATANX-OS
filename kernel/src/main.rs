@@ -650,8 +650,18 @@ fn run_pci_enumeration(){
    serial_write(" device=");serial_write_hex(device.device_id as u64);
    serial_write(" class=");serial_write_hex(device.class_code as u64);
    serial_write(":");serial_write_hex(device.subclass as u64);
-   if device.is_display_controller(){serial_write(" [display]");}
-   if device.vendor_id==0x1af4{serial_write(" [virtio]");}
+   if let Some(adapter)=device.graphics_adapter(){
+    serial_write(" [graphics:");
+    serial_write(match adapter{
+     pci::GraphicsAdapter::VirtioGpu=>"virtio-gpu",
+     pci::GraphicsAdapter::VmwareSvga=>"vmware-svga",
+     pci::GraphicsAdapter::VirtualBoxVmsvga=>"virtualbox-vmsvga",
+     pci::GraphicsAdapter::QemuStandardVga=>"qemu-vga",
+     pci::GraphicsAdapter::Qxl=>"qxl",
+     pci::GraphicsAdapter::OtherDisplay=>"other",
+    });
+    serial_write("]");
+   }
    serial_write("\\n");displayed+=1;
   }
  });
