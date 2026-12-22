@@ -18,7 +18,7 @@ static LOCK:AtomicBool=AtomicBool::new(false);
 pub struct KernelHeap;
 impl KernelHeap{
  pub const fn new()->Self{Self}
- fn base()->usize{addr_of_mut!(HEAP_STORAGE.0) as *mut u8 as usize}
+ fn base()->usize{unsafe{addr_of_mut!(HEAP_STORAGE.0) as *mut u8 as usize}}
  fn acquire(){while LOCK.compare_exchange_weak(false,true,Ordering::Acquire,Ordering::Relaxed).is_err(){while LOCK.load(Ordering::Relaxed){spin_loop();}}}
  fn release(){LOCK.store(false,Ordering::Release);}
  unsafe fn initialize(base:usize){
