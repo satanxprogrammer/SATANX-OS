@@ -46,7 +46,7 @@ jobs:
 
       - name: Assemble hybrid BIOS and UEFI ISO
         run: |
-          set -euo pipefail
+          set -euxo pipefail
           limine_dir="$(dirname "$(find limine-bin -type f -name limine-bios.sys -print -quit)")"
           limine_tool="$(find limine-bin -type f -name limine -perm -111 -print -quit)"
           uefi_cd="$(find limine-bin -type f -name limine-uefi-cd.bin -print -quit)"
@@ -57,6 +57,7 @@ jobs:
           test -f "$uefi_cd"
           test -f "$bios_cd"
           test -f "$bootx64"
+          printf 'Limine tool: %s\nBIOS sys dir: %s\nBIOS CD: %s\nUEFI CD: %s\nUEFI loader: %s\n' "$limine_tool" "$limine_dir" "$bios_cd" "$uefi_cd" "$bootx64"
 
           mkdir -p iso-root/boot iso-root/EFI/BOOT
           cp target/x86_64-unknown-none/release/satanx-kernel iso-root/boot/satanx-kernel
@@ -66,11 +67,14 @@ jobs:
           cp "$uefi_cd" iso-root/limine-uefi-cd.bin
           cp "$bootx64" iso-root/EFI/BOOT/BOOTX64.EFI
 
+          echo 'Creating hybrid ISO with xorriso'
           xorriso -as mkisofs -R -r -J \
             -b limine-bios-cd.bin -no-emul-boot -boot-load-size 4 -boot-info-table \
             --efi-boot limine-uefi-cd.bin -efi-boot-part --efi-boot-image \
             --protective-msdos-label iso-root -o satanx-os.iso
+          echo 'Installing Limine BIOS stage into ISO'
           "$limine_tool" bios-install satanx-os.iso
+          echo 'Hybrid ISO assembly completed'
 
       - name: Boot ISO in QEMU and verify serial handoff
         run: |
