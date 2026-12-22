@@ -87,7 +87,7 @@ pub enum DesktopAction { None, Redraw, Launch(App), WorkspaceChanged(u8) }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub enum HoverTarget {
     LauncherButton,LauncherSearch,Dock(App),Workspace(u8),LauncherItem(App),
-    Window(App),WindowMinimize(App),WindowMaximize(App),WindowClose(App),
+    Window(App),WindowMinimize(App),WindowMaximize(App),WindowClose(App),ContextMenuItem(u8),
 }
 
 pub struct Desktop {
@@ -107,6 +107,7 @@ pub struct Desktop {
     hovered:Option<HoverTarget>,
     launcher_query:[u8;32],
     launcher_query_len:usize,
+    context_menu:Option<(u64,u64)>,
 }
 fn ascii_contains(haystack:&str,needle:&str)->bool {
     if needle.is_empty(){return true;}
@@ -123,7 +124,7 @@ impl Desktop {
         Self {
             windows:[Window::EMPTY;MAX_WINDOWS],count:0,focused:None,
             workspace:0,layout:LayoutMode::Tiling,theme:ThemeId::Midnight,dragging:None,drag_offset:(0,0),screen:(width,height),
-            cascade:0,launcher_open:false,resizing:None,resize_start:(0,0,0,0),hovered:None,launcher_query:[0;32],launcher_query_len:0,
+            cascade:0,launcher_open:false,resizing:None,resize_start:(0,0,0,0),hovered:None,launcher_query:[0;32],launcher_query_len:0,context_menu:None,
         }
     }
     pub fn windows(&self)->&[Window] { &self.windows[..self.count] }
@@ -137,6 +138,13 @@ impl Desktop {
     }
     pub const fn launcher_open(&self)->bool { self.launcher_open }
     pub const fn hovered(&self)->Option<HoverTarget> { self.hovered }
+    pub const fn context_menu(&self)->Option<(u64,u64)> { self.context_menu }
+    pub fn open_context_menu(&mut self,x:u64,y:u64)->DesktopAction {
+        let (sw,sh)=self.screen;
+        self.launcher_open=false;
+        self.context_menu=Some((x.min(sw.saturating_sub(216)),y.min(sh.saturating_sub(260))));
+        DesktopAction::Redraw
+    }
     pub const fn focused_index(&self)->Option<usize> { self.focused }
 
     fn reflow(&mut self) {
@@ -229,6 +237,13 @@ impl Desktop {
     }
     fn hit_test(&self,x:u64,y:u64)->Option<HoverTarget> {
         let (sw,sh)=self.screen;
+        if let Some((mx,my))=self.context_menu {
+            if x>=mx+8&&x<mx+200&&y>=my+38&&y<my+242 {
+                let row=((y-(my+38))/34) as u8;
+                if row<6{return Some(HoverTarget::ContextMenuItem(row));}
+            }
+            return None;
+        }
         if self.launcher_open {
             let search_top=sh.saturating_sub(360)+48;
             if x>=30&&x<306&&y>=search_top&&y<search_top+34{return Some(HoverTarget::LauncherSearch);}
@@ -359,6 +374,16 @@ impl Desktop {
     }
     pub fn pointer_down(&mut self,x:u64,y:u64)->DesktopAction {
         let (sw,sh)=self.screen;
+        if let Some((mx,my))=self.context_menu {
+            self.context_menu=None;
+            if x>=mx+8&&x<mx+200&&y>=my+38&&y<my+242 {
+                let row=((y-(my+38))/34) as u8;
+                return match row {
+                    0=>self.open(App::Terminal),1=>self.open(App::Files),2=>self.open(App::Browser),
+                    3=>self.open(App::Settings),4=>self.open(App::Monitor),5=>self.toggle_layout(),_=>DesktopAction::Redraw,
+                };
+            }
+        }
         if self.launcher_open {
             let search_top=sh.saturating_sub(360)+48;
             if x>=30&&x<306&&y>=search_top&&y<search_top+34{return DesktopAction::Redraw;}
@@ -487,6 +512,23 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn right_click_context_menu_opens_and_launches_an_app() {
+        let mut d=Desktop::new(1280,800);
+        assert_eq!(d.open_context_menu(300,240),DesktopAction::Redraw);
+        assert_eq!(d.context_menu(),Some((300,240)));
+        assert_eq!(d.pointer_move(320,240+38+8),DesktopAction::Redraw);
+        assert_eq!(d.hovered(),Some(HoverTarget::ContextMenuItem(0)));
+        assert_eq!(d.pointer_down(320,240+38+8),DesktopAction::Launch(App::Terminal));
+        assert_eq!(d.context_menu(),None);
+        assert_eq!(d.windows()[0].app,App::Terminal);
+    }
+    #[test] fn context_menu_clamps_to_screen_and_toggles_layout() {
+        let mut d=Desktop::new(640,480);
+        d.open_context_menu(630,470);
+        assert_eq!(d.context_menu(),Some((424,220)));
+        assert_eq!(d.pointer_down(440,220+38+5*34+8),DesktopAction::Redraw);
+        assert_eq!(d.layout(),LayoutMode::Floating);
+    }
     #[test] fn opens_and_focuses_windows() {
         let mut d=Desktop::new(1280,800);
         assert_eq!(d.open(App::Terminal),DesktopAction::Launch(App::Terminal));
