@@ -70,7 +70,9 @@ pub struct Desktop {
     focused:Option<usize>,
     workspace:u8,
     dragging:Option<usize>,
+    resizing:Option<usize>,
     drag_offset:(u64,u64),
+    resize_start:(u64,u64,u64,u64),
     screen:(u64,u64),
     cascade:u64,
     launcher_open:bool,
@@ -80,7 +82,7 @@ impl Desktop {
         Self {
             windows:[Window::EMPTY;MAX_WINDOWS],count:0,focused:None,
             workspace:0,dragging:None,drag_offset:(0,0),screen:(width,height),
-            cascade:0,launcher_open:false,
+            cascade:0,launcher_open:false,resizing:None,resize_start:(0,0,0,0),
         }
     }
     pub fn windows(&self)->&[Window] { &self.windows[..self.count] }
@@ -143,7 +145,7 @@ impl Desktop {
     }
     pub fn switch_workspace(&mut self,workspace:u8)->DesktopAction {
         if workspace>=WORKSPACES || workspace==self.workspace{return DesktopAction::None;}
-        self.workspace=workspace; self.dragging=None; self.focused=None;
+        self.workspace=workspace; self.dragging=None; self.resizing=None; self.focused=None;
         for i in 0..self.count { self.windows[i].focused=false; }
         if let Some(i)=(0..self.count).rev().find(|i|self.windows[*i].visible&&self.windows[*i].workspace==workspace) {
             self.focused=Some(i); self.windows[i].focused=true;
@@ -205,17 +207,32 @@ impl Desktop {
                     return self.minimize_focused();
                 }
                 if !win.maximized {
-                    self.dragging=Some(i);
-                    self.drag_offset=(x-win.bounds.x,y-win.bounds.y);
+                    if x>=win.bounds.x+win.bounds.width.saturating_sub(18)
+                        && y>=win.bounds.y+win.bounds.height.saturating_sub(18) {
+                        self.resizing=Some(i);
+                        self.resize_start=(x,y,win.bounds.width,win.bounds.height);
+                    } else {
+                        self.dragging=Some(i);
+                        self.drag_offset=(x-win.bounds.x,y-win.bounds.y);
+                    }
                 }
             }
             return DesktopAction::Redraw;
         }
+        let changed=self.focused.is_some();
         self.focused=None;
         for i in 0..self.count { self.windows[i].focused=false; }
-        DesktopAction::None
+        if changed { DesktopAction::Redraw } else { DesktopAction::None }
     }
     pub fn pointer_move(&mut self,x:u64,y:u64)->DesktopAction {
+        if let Some(i)=self.resizing {
+            let (sw,sh)=self.screen;
+            let (sx,sy,start_w,start_h)=self.resize_start;
+            let w=&mut self.windows[i];
+            w.bounds.width=(start_w.saturating_add(x.saturating_sub(sx))).clamp(320,sw.saturating_sub(w.bounds.x));
+            w.bounds.height=(start_h.saturating_add(y.saturating_sub(sy))).clamp(220,sh.saturating_sub(w.bounds.y).saturating_sub(48));
+            return DesktopAction::Redraw;
+        }
         let Some(i)=self.dragging else{return DesktopAction::None};
         let (sw,sh)=self.screen; let w=&mut self.windows[i];
         let nx=x.saturating_sub(self.drag_offset.0).min(sw.saturating_sub(w.bounds.width));
@@ -223,7 +240,7 @@ impl Desktop {
         w.bounds.x=nx;w.bounds.y=ny;DesktopAction::Redraw
     }
     pub fn pointer_up(&mut self)->DesktopAction {
-        if self.dragging.take().is_some(){DesktopAction::Redraw}else{DesktopAction::None}
+        if self.dragging.take().is_some()||self.resizing.take().is_some(){DesktopAction::Redraw}else{DesktopAction::None}
     }
     pub fn key(&mut self,key:u8)->DesktopAction {
         match key.to_ascii_lowercase() {
@@ -272,6 +289,15 @@ mod tests {
         let r=d.windows()[0].bounds;
         d.pointer_down(r.x+100,r.y+12);d.pointer_move(600,300);d.pointer_up();
         assert_ne!(d.windows()[0].bounds.x,r.x);
+    }
+    #[test] fn bottom_right_corner_resizes_window() {
+        let mut d=Desktop::new(1280,800);d.open(App::Terminal);
+        let r=d.windows()[0].bounds;
+        d.pointer_down(r.x+r.width-4,r.y+r.height-4);
+        d.pointer_move(r.x+r.width+80,r.y+r.height+60);
+        d.pointer_up();
+        assert!(d.windows()[0].bounds.width>r.width);
+        assert!(d.windows()[0].bounds.height>r.height);
     }
     #[test] fn launcher_opens_selected_application() {
         let mut d=Desktop::new(1280,800);d.key(b'l');
