@@ -105,13 +105,25 @@ pub struct Desktop {
     cascade:u64,
     launcher_open:bool,
     hovered:Option<HoverTarget>,
+    launcher_query:[u8;32],
+    launcher_query_len:usize,
 }
+fn ascii_contains(haystack:&str,needle:&str)->bool {
+    if needle.is_empty(){return true;}
+    let h=haystack.as_bytes();let n=needle.as_bytes();
+    if n.len()>h.len(){return false;}
+    for start in 0..=h.len()-n.len() {
+        if h[start..start+n.len()].iter().zip(n.iter()).all(|(a,b)|a.to_ascii_lowercase()==b.to_ascii_lowercase()){return true;}
+    }
+    false
+}
+
 impl Desktop {
     pub const fn new(width:u64,height:u64)->Self {
         Self {
             windows:[Window::EMPTY;MAX_WINDOWS],count:0,focused:None,
             workspace:0,layout:LayoutMode::Tiling,theme:ThemeId::Midnight,dragging:None,drag_offset:(0,0),screen:(width,height),
-            cascade:0,launcher_open:false,resizing:None,resize_start:(0,0,0,0),hovered:None,
+            cascade:0,launcher_open:false,resizing:None,resize_start:(0,0,0,0),hovered:None,launcher_query:[0;32],launcher_query_len:0,
         }
     }
     pub fn windows(&self)->&[Window] { &self.windows[..self.count] }
@@ -176,6 +188,37 @@ impl Desktop {
             self.windows[i].maximized=false;
         }
     }
+    pub fn launcher_query(&self)->&str { core::str::from_utf8(&self.launcher_query[..self.launcher_query_len]).unwrap_or("") }
+    pub fn launcher_matches(&self)->([App;5],usize) {
+        let mut apps=[App::Terminal;5];let mut count=0usize;
+        for app in [App::Terminal,App::Files,App::Browser,App::Settings,App::Monitor] {
+            if self.launcher_query_len==0||ascii_contains(app.title(),self.launcher_query()) {
+                apps[count]=app;count+=1;
+            }
+        }
+        (apps,count)
+    }
+    pub fn launcher_key(&mut self,byte:u8)->DesktopAction {
+        if byte==8||byte==127 {
+            if self.launcher_query_len>0 {self.launcher_query_len-=1;self.launcher_query[self.launcher_query_len]=0;return DesktopAction::Redraw;}
+            return DesktopAction::None;
+        }
+        if byte==10||byte==13 {
+            let (apps,count)=self.launcher_matches();
+            if count==0{return DesktopAction::None;}
+            self.launcher_open=false;self.launcher_query_len=0;
+            return self.open(apps[0]);
+        }
+        if (0x20..=0x7e).contains(&byte)&&self.launcher_query_len<31 {
+            self.launcher_query[self.launcher_query_len]=byte.to_ascii_lowercase();
+            self.launcher_query_len+=1;
+            return DesktopAction::Redraw;
+        }
+        DesktopAction::None
+    }
+    pub fn close_launcher(&mut self)->DesktopAction {
+        if self.launcher_open {self.launcher_open=false;self.launcher_query_len=0;DesktopAction::Redraw}else{DesktopAction::None}
+    }
     pub fn toggle_layout(&mut self)->DesktopAction {
         if self.layout==LayoutMode::Tiling {
             self.layout=LayoutMode::Floating;self.arrange_floating();
@@ -187,10 +230,11 @@ impl Desktop {
     fn hit_test(&self,x:u64,y:u64)->Option<HoverTarget> {
         let (sw,sh)=self.screen;
         if self.launcher_open {
-            let top=sh.saturating_sub(330)+48;
-            if x>=30&&x<306&&y>=top&&y<top+250 {
-                let row=((y-top)/50).min(4);
-                return Some(HoverTarget::LauncherItem(match row{0=>App::Terminal,1=>App::Files,2=>App::Browser,3=>App::Settings,_=>App::Monitor}));
+            let top=sh.saturating_sub(360)+92;
+            let (apps,count)=self.launcher_matches();
+            if x>=30&&x<306&&y>=top&&y<top+count as u64*46 {
+                let row=((y-top)/46) as usize;
+                return Some(HoverTarget::LauncherItem(apps[row]));
             }
             return None;
         }
@@ -314,13 +358,15 @@ impl Desktop {
     pub fn pointer_down(&mut self,x:u64,y:u64)->DesktopAction {
         let (sw,sh)=self.screen;
         if self.launcher_open {
-            self.launcher_open=false;
-            if y>=sh.saturating_sub(330) {
-                let row=((y-(sh-330))/52).min(4);
-                let app=match row {0=>App::Terminal,1=>App::Files,2=>App::Browser,3=>App::Settings,_=>App::Monitor};
+            let top=sh.saturating_sub(360)+92;
+            let (apps,count)=self.launcher_matches();
+            if x>=30&&x<306&&y>=top&&y<top+count as u64*46 {
+                let row=((y-top)/46) as usize;
+                let app=apps[row];
+                self.launcher_open=false;self.launcher_query_len=0;
                 return self.open(app);
             }
-            return DesktopAction::Redraw;
+            return self.close_launcher();
         }
         if y>=sh.saturating_sub(62) {
             if x<100 { self.launcher_open=true; return DesktopAction::Redraw; }
@@ -422,7 +468,7 @@ impl Desktop {
         match key.to_ascii_lowercase() {
             b'1'=>self.switch_workspace(0),b'2'=>self.switch_workspace(1),
             b'3'=>self.switch_workspace(2),b'4'=>self.switch_workspace(3),
-            b'l'=>{self.launcher_open=!self.launcher_open;DesktopAction::Redraw},
+            b'l'=>{self.launcher_open=!self.launcher_open;self.launcher_query_len=0;DesktopAction::Redraw},
             b't'=>self.open(App::Terminal),b'f'=>self.open(App::Files),
             b'b'=>self.open(App::Browser),b's'=>self.open(App::Settings),
             b'm'=>self.open(App::Monitor),b'x'=>self.close_focused(),
@@ -466,6 +512,22 @@ mod tests {
         let r=d.windows()[0].bounds;
         d.pointer_down(r.x+100,r.y+12);d.pointer_move(600,300);d.pointer_up();
         assert_ne!(d.windows()[0].bounds.x,r.x);
+    }
+    #[test] fn launcher_search_filters_and_launches_browser() {
+        let mut d=Desktop::new(1280,800);
+        d.key(b'l');
+        d.launcher_key(b'b');d.launcher_key(b'r');d.launcher_key(b'o');
+        let (apps,count)=d.launcher_matches();
+        assert_eq!(count,1);assert_eq!(apps[0],App::Browser);
+        assert_eq!(d.launcher_key(10),DesktopAction::Launch(App::Browser));
+        assert!(!d.launcher_open());
+        assert_eq!(d.windows()[0].app,App::Browser);
+    }
+    #[test] fn launcher_search_supports_backspace() {
+        let mut d=Desktop::new(1280,800);d.key(b'l');
+        d.launcher_key(b'f');d.launcher_key(b'x');d.launcher_key(8);
+        assert_eq!(d.launcher_query(),"f");
+        let (_,count)=d.launcher_matches();assert_eq!(count,1);
     }
     #[test] fn hover_target_tracks_dock_and_workspace() {
         let mut d=Desktop::new(1280,800);
