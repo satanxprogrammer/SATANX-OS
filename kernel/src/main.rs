@@ -5,6 +5,8 @@ use core::arch::asm;
 use core::panic::PanicInfo;
 use core::ptr::{addr_of, read_volatile, write_volatile};
 
+mod ramfs;
+
 const COM1: u16 = 0x3F8;
 const LIMINE_COMMON_MAGIC_0: u64 = 0xc7b1_dd30_df4c_8b88;
 const LIMINE_COMMON_MAGIC_1: u64 = 0x0a82_e883_a194_f07b;
@@ -192,7 +194,15 @@ fn print_help() {
     serial_write("  uname         Show kernel/platform information\n");
     serial_write("  version       Show OS version\n");
     serial_write("  mem           Show boot memory-map summary\n");
-    serial_write("  run demo      Execute the built-in demo program\n");
+    serial_write("  pwd           Print current directory\n");
+    serial_write("  cd PATH       Change directory\n");
+    serial_write("  ls [PATH]     List directory entries\n");
+    serial_write("  mkdir PATH    Create directory\n");
+    serial_write("  touch PATH    Create file\n");
+    serial_write("  cat PATH      Read file\n");
+    serial_write("  write PATH TEXT  Write file\n");
+    serial_write("  rm PATH       Remove empty file/directory\n");
+    serial_write("  run demo      Execute built-in demo\n");
     serial_write("  exit          Explain shell status\n");
 }
 fn execute_demo() {
@@ -203,13 +213,14 @@ fn execute_demo() {
     serial_write_u64(left + right);
     serial_write("\n[demo] program finished successfully.\n");
 }
-fn execute_command(line: &str) {
+fn execute_command(line: &str, cwd: &mut [u8; 96], cwd_len: &mut usize) {
     let command = line.trim();
     if command.is_empty() { return; }
     let (name, argument) = match command.split_once(' ') {
         Some((name, rest)) => (name, rest.trim_start()),
         None => (command, ""),
     };
+    let current = core::str::from_utf8(&cwd[..*cwd_len]).unwrap_or("/");
     match name {
         "help" | "?" => print_help(),
         "clear" => serial_write("\x1b[2J\x1b[H"),
@@ -217,13 +228,74 @@ fn execute_command(line: &str) {
         "uname" => serial_write("SATANX-OS x86_64 freestanding-kernel\n"),
         "version" => serial_write("SATANX-OS 0.1.0 (development)\n"),
         "mem" => report_memory_map(),
+        "pwd" => { serial_write(current); serial_write("\n"); }
+        "cd" => {
+            let mut path = [0u8; 96];
+            match ramfs::normalize(if argument.is_empty() { "/" } else { argument }, current, &mut path) {
+                Ok(p) if ramfs::exists(p) && ramfs::is_dir(p) => {
+                    *cwd_len = p.len(); cwd[..*cwd_len].copy_from_slice(p.as_bytes());
+                }
+                Ok(_) => serial_write("cd: directory not found\n"),
+                Err(e) => { serial_write("cd: "); serial_write(e); serial_write("\n"); }
+            }
+        }
+        "ls" => {
+            let mut path = [0u8; 96];
+            match ramfs::normalize(if argument.is_empty() { "." } else { argument }, current, &mut path) {
+                Ok(p) => match ramfs::list(p, |entry, directory| {
+                    serial_write(entry); if directory { serial_write("/"); } serial_write("  ");
+                }) {
+                    Ok(()) => serial_write("\n"),
+                    Err(e) => { serial_write("ls: "); serial_write(e); serial_write("\n"); }
+                },
+                Err(e) => { serial_write("ls: "); serial_write(e); serial_write("\n"); }
+            }
+        }
+        "mkdir" | "touch" | "rm" => {
+            if argument.is_empty() { serial_write("path required\n"); return; }
+            let mut path = [0u8; 96];
+            match ramfs::normalize(argument, current, &mut path) {
+                Ok(p) => {
+                    let result = match name {
+                        "mkdir" => ramfs::mkdir(p),
+                        "touch" => ramfs::touch(p),
+                        _ => ramfs::remove(p),
+                    };
+                    if let Err(e) = result { serial_write(name); serial_write(": "); serial_write(e); serial_write("\n"); }
+                }
+                Err(e) => { serial_write("path: "); serial_write(e); serial_write("\n"); }
+            }
+        }
+        "cat" => {
+            let mut path = [0u8; 96];
+            let mut data = [0u8; 512];
+            match ramfs::normalize(argument, current, &mut path) {
+                Ok(p) => match ramfs::read(p, &mut data) {
+                    Ok(n) => { for byte in &data[..n] { serial_write_byte(*byte); } serial_write("\n"); }
+                    Err(e) => { serial_write("cat: "); serial_write(e); serial_write("\n"); }
+                },
+                Err(e) => { serial_write("cat: "); serial_write(e); serial_write("\n"); }
+            }
+        }
+        "write" => match argument.split_once(' ') {
+            Some((file, contents)) => {
+                let mut path = [0u8; 96];
+                match ramfs::normalize(file, current, &mut path) {
+                    Ok(p) => match ramfs::write(p, contents.as_bytes()) {
+                        Ok(()) => serial_write("written\n"),
+                        Err(e) => { serial_write("write: "); serial_write(e); serial_write("\n"); }
+                    },
+                    Err(e) => { serial_write("write: "); serial_write(e); serial_write("\n"); }
+                }
+            }
+            None => serial_write("usage: write PATH TEXT\n"),
+        },
         "run" if argument == "demo" => execute_demo(),
         "run" if argument.is_empty() => serial_write("Usage: run demo\n"),
         "run" => serial_write("Program not found. Try: run demo\n"),
         "exit" => serial_write("The kernel shell is the system console and cannot exit yet.\n"),
         _ => {
-            serial_write("Unknown command: ");
-            serial_write(name);
+            serial_write("Unknown command: "); serial_write(name);
             serial_write("\nType 'help' to list commands.\n");
         }
     }
@@ -232,6 +304,7 @@ fn execute_command(line: &str) {
 fn terminal_loop() -> ! {
     let mut line = [0u8; LINE_CAPACITY];
     let mut length = 0usize;
+    let mut cwd = [0u8; 96]; cwd[0] = 47; let mut cwd_len = 1usize;
     serial_write("\nSATANX-OS terminal 0.1.0\nType 'help' for commands.\n");
     serial_write("satanx> ");
     loop {
@@ -240,7 +313,7 @@ fn terminal_loop() -> ! {
                 b'\r' | b'\n' => {
                     serial_write("\n");
                     let command = core::str::from_utf8(&line[..length]).unwrap_or("");
-                    execute_command(command);
+                    execute_command(command, &mut cwd, &mut cwd_len);
                     line = [0; LINE_CAPACITY];
                     length = 0;
                     serial_write("satanx> ");
