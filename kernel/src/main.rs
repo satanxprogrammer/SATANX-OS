@@ -267,6 +267,7 @@ fn execute_command(line: &str, cwd: &mut [u8; 96], cwd_len: &mut usize) {
             }
         }
         "cat" => {
+            if argument.is_empty() { serial_write("usage: cat PATH\\n"); return; }
             let mut path = [0u8; 96];
             let mut data = [0u8; 512];
             match ramfs::normalize(argument, current, &mut path) {
