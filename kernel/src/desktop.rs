@@ -229,14 +229,18 @@ impl Desktop {
             let (sw,sh)=self.screen;
             let (sx,sy,start_w,start_h)=self.resize_start;
             let w=&mut self.windows[i];
-            w.bounds.width=(start_w.saturating_add(x.saturating_sub(sx))).clamp(320,sw.saturating_sub(w.bounds.x));
-            w.bounds.height=(start_h.saturating_add(y.saturating_sub(sy))).clamp(220,sh.saturating_sub(w.bounds.y).saturating_sub(48));
+            let dx=x as i64-sx as i64;
+            let dy=y as i64-sy as i64;
+            let max_w=sw.saturating_sub(w.bounds.x).max(320);
+            let max_h=sh.saturating_sub(w.bounds.y).saturating_sub(48).max(220);
+            w.bounds.width=(start_w as i64+dx).clamp(320,max_w as i64) as u64;
+            w.bounds.height=(start_h as i64+dy).clamp(220,max_h as i64) as u64;
             return DesktopAction::Redraw;
         }
         let Some(i)=self.dragging else{return DesktopAction::None};
         let (sw,sh)=self.screen; let w=&mut self.windows[i];
         let nx=x.saturating_sub(self.drag_offset.0).min(sw.saturating_sub(w.bounds.width));
-        let ny=y.saturating_sub(self.drag_offset.1).clamp(38,sh.saturating_sub(78));
+        let ny=y.saturating_sub(self.drag_offset.1).clamp(38,sh.saturating_sub(w.bounds.height).saturating_sub(48));
         w.bounds.x=nx;w.bounds.y=ny;DesktopAction::Redraw
     }
     pub fn pointer_up(&mut self)->DesktopAction {
