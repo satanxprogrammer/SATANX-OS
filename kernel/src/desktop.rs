@@ -682,6 +682,22 @@ mod tests {
         d.focus_next();
         assert_eq!(d.windows()[1].app,App::Files);
     }
+    #[test] fn clicking_focused_dock_icon_routes_to_minimize() {
+        let mut d=Desktop::new(1280,800);
+        d.open(App::Terminal);
+        // Terminal is dock slot zero; click inside its hit target.
+        assert_eq!(d.pointer_down(1280/2-166+33,760),DesktopAction::Redraw);
+        assert!(!d.windows()[0].visible);
+    }
+    #[test] fn clicking_another_dock_icon_routes_to_focus() {
+        let mut d=Desktop::new(1280,800);
+        d.open(App::Terminal);
+        d.open(App::Files);
+        assert_eq!(d.pointer_down(1280/2-166+33,760),DesktopAction::Redraw);
+        assert!(d.windows()[0].visible);
+        assert_eq!(d.windows()[1].app,App::Terminal);
+        assert_eq!(d.focused_index(),Some(1));
+    }
     #[test] fn clicking_focused_dock_app_minimizes_it() {
         let mut d=Desktop::new(1280,800);
         d.open(App::Terminal);
