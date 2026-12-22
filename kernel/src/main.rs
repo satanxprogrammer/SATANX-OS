@@ -789,7 +789,7 @@ fn execute_command(line: &str, cwd: &mut [u8; 96], cwd_len: &mut usize) {
     let current = core::str::from_utf8(&cwd[..*cwd_len]).unwrap_or("/");
     match name {
         "help" | "?" => print_help(),
-        "clear" => display_console_clear(),
+        "clear" => { desktop_render(); unsafe { write_volatile(core::ptr::addr_of_mut!(DISPLAY_CURSOR_X), 90); write_volatile(core::ptr::addr_of_mut!(DISPLAY_CURSOR_Y), DISPLAY_HEIGHT.saturating_sub(118)); } },
         "echo" => { serial_write(argument); serial_write("\n"); }
         "uname" => serial_write("SATANX-OS x86_64 freestanding-kernel\n"),
         "version" => serial_write("SATANX-OS 0.1.0 (development)\n"),
