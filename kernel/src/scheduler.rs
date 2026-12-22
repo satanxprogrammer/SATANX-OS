@@ -43,22 +43,6 @@ impl Scheduler{
   *slot=Task{id,generation,status:TaskStatus::Ready,function:Some(function),state:initial_state,dispatches:0};
   Ok(id)
  }
- fn run_one(&mut self)->bool{
-  let mut selected=None;
-  for step in 0..MAX_TASKS{
-   let index=(self.cursor+step)%MAX_TASKS;
-   if self.tasks[index].status==TaskStatus::Ready{selected=Some(index);break;}
-  }
-  let Some(index)=selected else{return false;};
-  let task=&mut self.tasks[index];task.status=TaskStatus::Running;
-  let id=task.id;let generation=task.generation;let function=task.function.expect("ready task has function");let mut state=task.state;
-  self.cursor=(index+1)%MAX_TASKS;
-  // Copy state out and release the scheduler lock before running task code.
-  drop(self);
-  let step=function(&mut state);
-  let _=(id,generation,step,state);
-  true
- }
 }
 
 static SCHEDULER:IrqSpinLock<Scheduler>=IrqSpinLock::new(Scheduler::new());
