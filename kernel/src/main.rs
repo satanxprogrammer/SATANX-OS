@@ -1229,6 +1229,22 @@ fn desktop_render_all(state:&desktop::Desktop) {
             display_draw_text(a,p,w,h,76,yy+13,app.title(),palette.text);
         }
     }
+    if let Some((mx,my))=state.context_menu() {
+        display_fill_round_rect(a,p,w,h,mx+5,my+7,208,254,13,palette.shadow);
+        display_blend_round_rect(a,p,w,h,mx,my,208,254,13,palette.surface,246);
+        display_fill_round_rect(a,p,w,h,mx,my,208,34,12,palette.titlebar);
+        display_fill_rect(a,p,w,h,mx,my+24,208,10,palette.titlebar);
+        display_draw_text(a,p,w,h,mx+12,my+12,"QUICK ACTIONS",palette.accent);
+        let labels=["OPEN TERMINAL","OPEN FILES","OPEN BROWSER","OPEN SETTINGS","SYSTEM MONITOR","TOGGLE LAYOUT"];
+        for row in 0..6u64 {
+            let yy=my+38+row*34;
+            let hot=state.hovered()==Some(desktop::HoverTarget::ContextMenuItem(row as u8));
+            display_fill_round_rect(a,p,w,h,mx+8,yy,192,30,7,
+                if hot{palette.accent_surface}else{palette.surface_alt});
+            display_draw_text(a,p,w,h,mx+18,yy+11,labels[row as usize],
+                if hot{palette.accent}else{palette.text});
+        }
+    }
     present_framebuffer();
 }
 
@@ -1633,6 +1649,14 @@ fn terminal_loop() -> ! {
                 if desktop_state.pointer_move(x,y)==desktop::DesktopAction::Redraw {
                     cursor_hide(); desktop_render_all(&desktop_state); cursor_draw();
                 }
+            }
+            if event.pressed & 2 != 0 {
+                let x=unsafe{read_volatile(core::ptr::addr_of!(CURSOR_X))};
+                let y=unsafe{read_volatile(core::ptr::addr_of!(CURSOR_Y))};
+                cursor_hide();
+                let _=desktop_state.open_context_menu(x,y);
+                desktop_render_all(&desktop_state);
+                cursor_draw();
             }
             if event.pressed & 1 != 0 {
                 let x=unsafe{read_volatile(core::ptr::addr_of!(CURSOR_X))};
