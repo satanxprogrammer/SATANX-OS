@@ -448,6 +448,8 @@ mod tests {
         assert_eq!(d.theme(),ThemeId::Midnight);
         d.pointer_down(100,46+100+54+10);
         assert_eq!(d.theme(),ThemeId::Nord);
+        d.pointer_down(100,46+100+3*54+10);
+        assert_eq!(d.layout(),LayoutMode::Floating);
     }
     #[test] fn theme_cycle_visits_all_palettes() {
         let mut d=Desktop::new(1280,800);
