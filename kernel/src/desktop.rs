@@ -149,9 +149,27 @@ impl Desktop {
             }
         }
     }
+    fn arrange_floating(&mut self) {
+        let (sw,sh)=self.screen;
+        let width=680.min(sw.saturating_sub(80));
+        let height=460.min(sh.saturating_sub(150));
+        let mut slot=0u64;
+        for i in 0..self.count {
+            if !self.windows[i].visible||self.windows[i].workspace!=self.workspace{continue;}
+            let step=(slot%5)*28;slot+=1;
+            let x=((sw-width)/2+step).min(sw.saturating_sub(width));
+            let y=((sh-height)/2+step).min(sh.saturating_sub(height).saturating_sub(48));
+            self.windows[i].bounds=Rect{x,y,width,height};
+            self.windows[i].maximized=false;
+        }
+    }
     pub fn toggle_layout(&mut self)->DesktopAction {
-        self.layout=if self.layout==LayoutMode::Tiling{LayoutMode::Floating}else{LayoutMode::Tiling};
-        self.reflow();DesktopAction::Redraw
+        if self.layout==LayoutMode::Tiling {
+            self.layout=LayoutMode::Floating;self.arrange_floating();
+        } else {
+            self.layout=LayoutMode::Tiling;self.reflow();
+        }
+        DesktopAction::Redraw
     }
     fn focus(&mut self,index:usize) {
         if let Some(old)=self.focused { self.windows[old].focused=false; }
@@ -300,9 +318,16 @@ impl Desktop {
                     return self.minimize_focused();
                 }
                 if !win.maximized {
-                    self.layout=LayoutMode::Floating;
+                    let old=win.bounds;
+                    if self.layout==LayoutMode::Tiling { self.toggle_layout(); }
+                    let current=self.windows[i].bounds;
+                    let offset_x=x.saturating_sub(old.x).min(current.width.saturating_sub(40));
+                    let offset_y=y.saturating_sub(old.y).min(20);
+                    let nx=x.saturating_sub(offset_x).min(sw.saturating_sub(current.width));
+                    let ny=y.saturating_sub(offset_y).clamp(38,sh.saturating_sub(current.height).saturating_sub(48));
+                    self.windows[i].bounds.x=nx;self.windows[i].bounds.y=ny;
                     self.dragging=Some(i);
-                    self.drag_offset=(x-win.bounds.x,y-win.bounds.y);
+                    self.drag_offset=(x-nx,y-ny);
                 }
             }
             return DesktopAction::Redraw;
