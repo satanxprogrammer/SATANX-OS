@@ -525,7 +525,7 @@ fn execute_command(line: &str, cwd: &mut [u8; 96], cwd_len: &mut usize) {
             serial_write("\\n");
             let hhdm = unsafe { core::ptr::addr_of!(HHDM_OFFSET).read_volatile() };
             if hhdm != 0 {
-                match unsafe { paging::translate(hhdm, hhdm) } {
+                match unsafe { paging::translate(hhdm, hhdm.checked_add(paging::active_root()).ok_or("HHDM root address overflow")?) } {
                     Ok(Some(_)) => serial_write("HHDM page-table walk: mapped\\n"),
                     Ok(None) => serial_write("HHDM page-table walk: not mapped\\n"),
                     Err(error) => { serial_write("Page-table walk failed: "); serial_write(error); serial_write("\\n"); }
