@@ -836,6 +836,81 @@ fn display_blend_rgb(a:u32,b:u32,step:u32,total:u32)->u32 {
     (channel(16)<<16)|(channel(8)<<8)|channel(0)
 }
 
+fn display_draw_line(address:*mut u8,pitch:u64,width:u64,height:u64,
+                         x0:i64,y0:i64,x1:i64,y1:i64,color:u32) {
+    let mut x=x0;let mut y=y0;
+    let dx=(x1-x0).abs();let sx=if x0<x1{1}else{-1};
+    let dy=-(y1-y0).abs();let sy=if y0<y1{1}else{-1};
+    let mut error=dx+dy;
+    loop {
+        if x>=0&&y>=0 {display_blend_pixel(address,pitch,width,height,x as u64,y as u64,color,255);}
+        if x==x1&&y==y1{break;}
+        let twice=2*error;
+        if twice>=dy{error+=dy;x+=sx;}
+        if twice<=dx{error+=dx;y+=sy;}
+    }
+}
+fn display_draw_circle(address:*mut u8,pitch:u64,width:u64,height:u64,
+                        cx:i64,cy:i64,radius:i64,color:u32) {
+    let mut x=radius;let mut y=0i64;let mut error=1-radius;
+    while x>=y {
+        let points=[(cx+x,cy+y),(cx+y,cy+x),(cx-y,cy+x),(cx-x,cy+y),
+                    (cx-x,cy-y),(cx-y,cy-x),(cx+y,cy-x),(cx+x,cy-y)];
+        for (px,py) in points {if px>=0&&py>=0{display_blend_pixel(address,pitch,width,height,px as u64,py as u64,color,255);}}
+        y+=1;
+        if error<0 {error+=2*y+1;} else {x-=1;error+=2*(y-x)+1;}
+    }
+}
+fn desktop_draw_app_icon(address:*mut u8,pitch:u64,width:u64,height:u64,
+                         x:u64,y:u64,size:u64,kind:u8,color:u32) {
+    let l=x as i64;let t=y as i64;let r=(x+size) as i64;let b=(y+size) as i64;
+    let cx=(l+r)/2;let cy=(t+b)/2;
+    match kind {
+        0=>{
+            display_draw_line(address,pitch,width,height,l+3,t+5,r-3,t+5,color);
+            display_draw_line(address,pitch,width,height,l+3,t+5,l+3,b-5,color);
+            display_draw_line(address,pitch,width,height,r-3,t+5,r-3,b-5,color);
+            display_draw_line(address,pitch,width,height,l+3,b-5,r-3,b-5,color);
+            display_draw_line(address,pitch,width,height,l+6,cy-2,l+10,cy+1,color);
+            display_draw_line(address,pitch,width,height,l+10,cy+1,l+6,cy+4,color);
+            display_draw_line(address,pitch,width,height,l+13,cy+5,r-6,cy+5,color);
+        }
+        1=>{
+            display_draw_line(address,pitch,width,height,l+3,t+8,l+3,b-4,color);
+            display_draw_line(address,pitch,width,height,l+3,t+8,l+10,t+8,color);
+            display_draw_line(address,pitch,width,height,l+10,t+8,l+13,t+11,color);
+            display_draw_line(address,pitch,width,height,l+13,t+11,r-3,t+11,color);
+            display_draw_line(address,pitch,width,height,r-3,t+11,r-3,b-4,color);
+            display_draw_line(address,pitch,width,height,r-3,b-4,l+3,b-4,color);
+        }
+        2=>{
+            display_draw_circle(address,pitch,width,height,cx,cy,10,color);
+            display_draw_line(address,pitch,width,height,cx-10,cy,cx+10,cy,color);
+            display_draw_line(address,pitch,width,height,cx,cy-10,cx,cy+10,color);
+            display_draw_line(address,pitch,width,height,cx-5,cy-8,cx-5,cy+8,color);
+            display_draw_line(address,pitch,width,height,cx+5,cy-8,cx+5,cy+8,color);
+        }
+        3=>{
+            display_draw_circle(address,pitch,width,height,cx,cy,7,color);
+            display_draw_circle(address,pitch,width,height,cx,cy,3,color);
+            for (dx,dy) in [(0,-11),(8,-8),(11,0),(8,8),(0,11),(-8,8),(-11,0),(-8,-8)] {
+                display_draw_line(address,pitch,width,height,cx+dx/2,cy+dy/2,cx+dx,cy+dy,color);
+            }
+        }
+        _=>{
+            display_draw_line(address,pitch,width,height,l+3,t+5,r-3,t+5,color);
+            display_draw_line(address,pitch,width,height,l+3,t+5,l+3,b-8,color);
+            display_draw_line(address,pitch,width,height,r-3,t+5,r-3,b-8,color);
+            display_draw_line(address,pitch,width,height,l+3,b-8,r-3,b-8,color);
+            display_draw_line(address,pitch,width,height,cx, b-8,cx,b-4,color);
+            display_draw_line(address,pitch,width,height,cx-5,b-4,cx+5,b-4,color);
+            display_draw_line(address,pitch,width,height,l+7,cy+2,l+7,cy-1,color);
+            display_draw_line(address,pitch,width,height,l+11,cy+2,l+11,cy-3,color);
+            display_draw_line(address,pitch,width,height,l+15,cy+2,l+15,cy-6,color);
+        }
+    }
+}
+
 fn desktop_render() {
     desktop_render_theme(desktop::ThemeId::Midnight.palette());
 }
@@ -884,7 +959,7 @@ fn desktop_render_theme(palette:desktop::Palette) {
     let rail_colors = [palette.accent,0x007e_9bb8,0x007e_9bb8,0x007e_9bb8,0x007e_9bb8];
     for i in 0..rail_y.len() {
         display_fill_rect(address,pitch,width,height,34,rail_y[i],26,26,palette.surface_alt);
-        display_draw_text(address,pitch,width,height,42,rail_y[i]+14,match i{0=>"T",1=>"F",2=>"W",3=>"S",_=>"M"},rail_colors[i]);
+        desktop_draw_app_icon(address,pitch,width,height,36,rail_y[i]+1,24,i as u8,rail_colors[i]);
     }
     display_draw_text(address,pitch,width,height,28,height.saturating_sub(70),"MENU",palette.muted);
 
@@ -911,7 +986,7 @@ fn desktop_render_theme(palette:desktop::Palette) {
     for i in 0..5u64 {
         let x=dock_x+18+i*58;
         display_fill_rect(address,pitch,width,height,x,height-54,30,26,palette.surface_alt);
-        display_draw_text(address,pitch,width,height,x+10,height-48,match i{0=>"T",1=>"F",2=>"W",3=>"S",_=>"M"},
+        desktop_draw_app_icon(address,pitch,width,height,x+3,height-60,24,i as u8,
             if i==0 {palette.accent} else {palette.muted});
     }
     display_fill_rect(address,pitch,width,height,0,height-14,width,14,palette.topbar);
@@ -1105,7 +1180,8 @@ fn desktop_render_all(state:&desktop::Desktop) {
         let labels=["TERMINAL","FILES","WEB BROWSER","SETTINGS","SYSTEM MONITOR"];
         for i in 0..5u64 {
             display_fill_rect(a,p,w,h,30,py+48+i*50,276,44,palette.surface_alt);
-            display_draw_text(a,p,w,h,48,py+65+i*50,labels[i as usize],palette.text);
+            desktop_draw_app_icon(a,p,w,h,40,py+58+i*50,24,i as u8,palette.accent);
+            display_draw_text(a,p,w,h,76,py+65+i*50,labels[i as usize],palette.text);
         }
     }
     present_framebuffer();
