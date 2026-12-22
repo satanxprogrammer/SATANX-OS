@@ -642,7 +642,7 @@ fn desktop_render() {
     // Dark, layered wallpaper with a subtle cyan horizon.
     display_fill_rect(address,pitch,width,height,0,0,width,height,0x000b_1220);
     for y in 0..height {
-        let t = y.saturating_mul(20) / height.max(1);
+        let t = (y.saturating_mul(20) / height.max(1)) as u32;
         let color = 0x000b_1220u32 + (t << 8) + (t / 2);
         display_fill_rect(address,pitch,width,height,0,y,width,1,color);
     }
