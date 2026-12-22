@@ -182,7 +182,7 @@ fn report_memory_map() {
     }
 
     let response = unsafe { &*response_ptr };
-    if response.entry_count > MAX_MEMORY_MAP_ENTRIES || (response.entry_count != 0 && response.entries.is_null()) {
+    if response.entry_count == 0 || response.entry_count > MAX_MEMORY_MAP_ENTRIES || response.entries.is_null() {
         serial_write("Memory map: invalid response bounds\n");
         return;
     }
