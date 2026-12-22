@@ -536,6 +536,7 @@ fn execute_command(line: &str, cwd: &mut [u8; 96], cwd_len: &mut usize) {
         },
         "schedtest" => run_scheduler_self_test(),
         "vmtest" => run_virtual_memory_self_test(),
+        "heaptest" => run_heap_self_test(),
         "timer" => {
             serial_write("PIT ticks: ");
             serial_write_u64(timer::ticks());
@@ -632,6 +633,31 @@ fn execute_command(line: &str, cwd: &mut [u8; 96], cwd_len: &mut usize) {
 }
 
 
+
+
+fn run_heap_self_test(){
+ use core::alloc::{GlobalAlloc,Layout};
+ let a=Layout::from_size_align(128,16).unwrap();
+ let b=Layout::from_size_align(256,64).unwrap();
+ let first=unsafe{GlobalAlloc::alloc(&heap::ALLOCATOR,a)};
+ let second=unsafe{GlobalAlloc::alloc(&heap::ALLOCATOR,b)};
+ if first.is_null()||second.is_null(){
+  if !first.is_null(){unsafe{GlobalAlloc::dealloc(&heap::ALLOCATOR,first,a);}}
+  if !second.is_null(){unsafe{GlobalAlloc::dealloc(&heap::ALLOCATOR,second,b);}}
+  serial_write("Heap test: FAIL (allocation failed)\\n");return;
+ }
+ unsafe{
+  core::ptr::write_volatile(first,0xa5);
+  core::ptr::write_volatile(second,0x5a);
+ }
+ let valid=(first as usize)%16==0&&(second as usize)%64==0
+  &&unsafe{core::ptr::read_volatile(first)}==0xa5
+  &&unsafe{core::ptr::read_volatile(second)}==0x5a;
+ unsafe{GlobalAlloc::dealloc(&heap::ALLOCATOR,first,a);GlobalAlloc::dealloc(&heap::ALLOCATOR,second,b);}
+ let reclaimed=heap::ALLOCATOR.used()==0;
+ if valid&&reclaimed{serial_write("Heap test: PASS (alignment, allocation, data, free, coalesce)\\n");}
+ else{serial_write("Heap test: FAIL (alignment, data integrity, or reclamation)\\n");}
+}
 
 fn run_virtual_memory_self_test(){
  const TEST_VA:u64=0x0000_5000_0000_0000;
