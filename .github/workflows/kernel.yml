@@ -132,6 +132,10 @@ jobs:
           grep -F "SATANX-OS x86_64 freestanding-kernel" qemu-serial.log
           grep -F "[demo] 19 + 23 = 42" qemu-serial.log
           grep -F "terminal-ok" qemu-serial.log
+          grep -F "HHDM virtual offset: 0x" qemu-serial.log
+          grep -F "Kernel heap: used=0 bytes capacity=262144 bytes" qemu-serial.log
+          grep -F "Physical frame allocator: ready" qemu-serial.log
+          grep -F "mapped and zeroed through HHDM" qemu-serial.log
           grep -F "hello-world" qemu-serial.log
           grep -F "note" qemu-serial.log
           grep -F "/tmp" qemu-serial.log
@@ -196,6 +200,9 @@ jobs:
           test -n "$expected_entries"
           test "$reported_entries" -eq "$expected_entries"
           grep -F "SATANX-OS x86_64 freestanding-kernel" qemu-uefi-serial.log
+          grep -F "HHDM virtual offset: 0x" qemu-uefi-serial.log
+          grep -F "Kernel heap: used=0 bytes capacity=262144 bytes" qemu-uefi-serial.log
+          grep -F "mapped and zeroed through HHDM" qemu-uefi-serial.log
 
       - uses: actions/upload-artifact@v4
         if: always()
