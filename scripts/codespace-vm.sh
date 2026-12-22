@@ -25,13 +25,20 @@ if [[ $# -eq 0 || ! -f "$ISO" ]]; then
     exit 1
   fi
   echo "Downloading the latest successful SATANX-OS boot artifact from run $BOOT_RUN_ID..."
-  mkdir -p .codespace-artifact
-  gh run download "$BOOT_RUN_ID" --repo "$REPO" --name "$ARTIFACT_NAME" --dir .codespace-artifact
-  if [[ ! -f .codespace-artifact/satanx-os.iso ]]; then
-    echo "Artifact did not contain satanx-os.iso." >&2
+  # gh extracts every artifact file. Use a fresh directory so files left by an
+  # earlier run (for example satanx-uefi.img) cannot collide with extraction.
+  DOWNLOAD_DIR="$(mktemp -d "${TMPDIR:-/tmp}/satanx-boot-artifact.XXXXXX")"
+  if ! gh run download "$BOOT_RUN_ID" --repo "$REPO" --name "$ARTIFACT_NAME" --dir "$DOWNLOAD_DIR"; then
+    rm -rf "$DOWNLOAD_DIR"
     exit 1
   fi
-  cp .codespace-artifact/satanx-os.iso ./satanx-os.iso
+  if [[ ! -f "$DOWNLOAD_DIR/satanx-os.iso" ]]; then
+    echo "Artifact did not contain satanx-os.iso." >&2
+    rm -rf "$DOWNLOAD_DIR"
+    exit 1
+  fi
+  cp "$DOWNLOAD_DIR/satanx-os.iso" ./satanx-os.iso
+  rm -rf "$DOWNLOAD_DIR"
   ISO="$PWD/satanx-os.iso"
 fi
 
