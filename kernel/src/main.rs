@@ -1156,9 +1156,23 @@ fn terminal_loop() -> ! {
     let mut line = [0u8; LINE_CAPACITY];
     let mut length = 0usize;
     let mut cwd = [0u8; 96]; cwd[0] = 47; let mut cwd_len = 1usize;
+    let mut active_panel = 0u8;
     serial_write("\nSATANX-OS terminal 0.1.0\nType 'help' for commands.\n");
     serial_write("satanx> ");
     loop {
+        if let Some(event) = mouse::poll() {
+            if event.dx != 0 || event.dy != 0 { cursor_move(event.dx, event.dy); }
+            if event.pressed & 1 != 0 {
+                let x = unsafe { read_volatile(core::ptr::addr_of!(CURSOR_X)) };
+                let y = unsafe { read_volatile(core::ptr::addr_of!(CURSOR_Y)) };
+                cursor_hide();
+                desktop_mouse_click(x, y,
+                    unsafe { read_volatile(core::ptr::addr_of!(DISPLAY_WIDTH)) },
+                    unsafe { read_volatile(core::ptr::addr_of!(DISPLAY_HEIGHT)) },
+                    &mut active_panel);
+                cursor_draw();
+            }
+        }
         if let Some(byte) = serial_read_byte().or_else(keyboard::poll_char) {
             match byte {
                 b'\r' | b'\n' => {
@@ -1214,6 +1228,16 @@ pub extern "C" fn _start() -> ! {
     // framebuffer. The COM1 shell must never clear or overwrite the desktop.
     desktop_render();
     unsafe { write_volatile(core::ptr::addr_of_mut!(DISPLAY_CONSOLE_ACTIVE), false); }
+    let mouse_ready = mouse::initialize();
+    if mouse_ready { serial_write("PS/2 mouse: polling enabled\n"); }
+    else { serial_write("PS/2 mouse: unavailable; keyboard/serial fallback active\n"); }
+    let width = unsafe { read_volatile(core::ptr::addr_of!(DISPLAY_WIDTH)) };
+    let height = unsafe { read_volatile(core::ptr::addr_of!(DISPLAY_HEIGHT)) };
+    unsafe {
+        write_volatile(core::ptr::addr_of_mut!(CURSOR_X), width / 2);
+        write_volatile(core::ptr::addr_of_mut!(CURSOR_Y), height / 2);
+    }
+    cursor_draw();
     serial_write("SATANX-OS: early boot services initialized\n");
     terminal_loop()
 }
