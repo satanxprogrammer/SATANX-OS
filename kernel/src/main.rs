@@ -430,6 +430,7 @@ fn print_help() {
     serial_write("  palloc        Allocate and clear one physical frame\n");
     serial_write("  hhdm          Show higher-half direct-map status\n");
     serial_write("  heap          Show early kernel heap usage\n");
+    serial_write("  int3          Trigger a recoverable breakpoint test\n");
     serial_write("  pwd           Print current directory\n");
     serial_write("  cd PATH       Change directory\n");
     serial_write("  ls [PATH]     List directory entries\n");
