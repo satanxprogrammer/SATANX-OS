@@ -83,7 +83,7 @@ jobs:
       - name: Boot ISO and exercise interactive terminal
         run: |
           set +e
-          printf 'help\r\nuname\r\nrun demo\r\necho terminal-ok\r\nmkdir /tmp\r\ntouch /tmp/note\r\nwrite /tmp/note hello-world\r\ntouch /tmp\r\ncat /tmp/note\r\nls /tmp\r\ncd /tmp\r\npwd\r\nrm /tmp/note\r\nls /tmp\r\n' | timeout 10s qemu-system-x86_64 \
+          printf 'help\r\nuname\r\nrun demo\r\necho terminal-ok\r\nmkdir /tmp\r\nmkdir /tmp//nested\r\ncd /tmp/nested\r\ntouch note\r\nwrite note relative-data\r\ncat note\r\ncd ..\r\npwd\r\ncd ../../..\r\npwd\r\necho root-path-ok\r\ntouch /tmp/note\r\nwrite /tmp/note hello-world\r\ntouch /tmp\r\ncat /tmp/note\r\nls /tmp\r\nrm /tmp/nested/note\r\nrm /tmp/nested\r\nrm /tmp/note\r\nls /tmp\r\n' | timeout 10s qemu-system-x86_64 \
             -machine q35 -m 512M -smp 2 \
             -cdrom satanx-os.iso -boot d \
             -display none -serial stdio -monitor none \
@@ -105,6 +105,8 @@ jobs:
           grep -F "/tmp" qemu-serial.log
           grep -F "written" qemu-serial.log
           grep -F "touch: is a directory" qemu-serial.log
+          grep -F "relative-data" qemu-serial.log
+          grep -F "root-path-ok" qemu-serial.log
 
       - uses: actions/upload-artifact@v4
         with:
