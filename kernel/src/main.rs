@@ -19,6 +19,7 @@ mod pci;
 mod keyboard;
 mod mouse;
 mod desktop;
+mod compositor;
 
 const COM1: u16 = 0x3F8;
 const LIMINE_COMMON_MAGIC_0: u64 = 0xc7b1_dd30_df4c_8b88;
@@ -805,10 +806,11 @@ fn present_framebuffer_rect(x:u64,y:u64,width:u64,height:u64) {
     let screen_w=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_WIDTH))};
     let screen_h=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_HEIGHT))};
     if framebuffer.is_null()||buffer.is_null()||framebuffer==buffer{return;}
-    let x1=x.saturating_add(width).min(screen_w);
-    let y1=y.saturating_add(height).min(screen_h);
-    for py in y.min(screen_h)..y1 {
-        for px in x.min(screen_w)..x1 {
+    let clipped=compositor::Rect{x,y,width,height}.clip(
+        compositor::Rect{x:0,y:0,width:screen_w,height:screen_h});
+    if clipped.is_empty(){return;}
+    for py in clipped.y..clipped.y+clipped.height {
+        for px in clipped.x..clipped.x+clipped.width {
             let offset=py*pitch+px*4;
             let pixel=unsafe{read_volatile(buffer.add(offset as usize).cast::<u32>())};
             unsafe{write_volatile(framebuffer.add(offset as usize).cast::<u32>(),pixel);}
