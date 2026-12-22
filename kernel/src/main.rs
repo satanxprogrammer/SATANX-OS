@@ -2,6 +2,7 @@
 #![no_main]
 
 use core::arch::asm;
+use core::alloc::{GlobalAlloc, Layout};
 use core::panic::PanicInfo;
 use core::ptr::{addr_of, read_volatile, write_volatile};
 
@@ -25,6 +26,8 @@ const LIMINE_COMMON_MAGIC_1: u64 = 0x0a82_e883_a194_f07b;
 const LINE_CAPACITY: usize = 128;
 
 static mut DISPLAY_ADDRESS: *mut u8 = core::ptr::null_mut();
+static mut FRAMEBUFFER_ADDRESS: *mut u8 = core::ptr::null_mut();
+static mut FRAMEBUFFER_BYTES: u64 = 0;
 static mut DISPLAY_WIDTH: u64 = 0;
 static mut DISPLAY_HEIGHT: u64 = 0;
 static mut DISPLAY_PITCH: u64 = 0;
@@ -661,6 +664,39 @@ fn initialize_framebuffer_splash() {
 }
 
 
+fn initialize_backbuffer() {
+    let framebuffer=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_ADDRESS))};
+    let pitch=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_PITCH))};
+    let height=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_HEIGHT))};
+    if framebuffer.is_null(){return;}
+    let Some(bytes)=pitch.checked_mul(height) else {serial_write("Backbuffer: size overflow; using direct framebuffer\\n");return;};
+    let Ok(size)=usize::try_from(bytes) else {serial_write("Backbuffer: size exceeds address space\\n");return;};
+    let Ok(layout)=Layout::from_size_align(size,4096) else {serial_write("Backbuffer: invalid allocation layout\\n");return;};
+    let buffer=unsafe{heap::ALLOCATOR.alloc(layout)};
+    if buffer.is_null(){serial_write("Backbuffer: allocation failed; using direct framebuffer\\n");return;}
+    for offset in (0..size).step_by(4) {
+        let pixel=unsafe{read_volatile(framebuffer.add(offset).cast::<u32>())};
+        unsafe{write_volatile(buffer.add(offset).cast::<u32>(),pixel);}
+    }
+    unsafe{
+        write_volatile(core::ptr::addr_of_mut!(FRAMEBUFFER_ADDRESS),framebuffer);
+        write_volatile(core::ptr::addr_of_mut!(FRAMEBUFFER_BYTES),bytes);
+        write_volatile(core::ptr::addr_of_mut!(DISPLAY_ADDRESS),buffer);
+    }
+    serial_write("Graphics: double-buffered framebuffer surface enabled\\n");
+}
+
+fn present_framebuffer() {
+    let framebuffer=unsafe{read_volatile(core::ptr::addr_of!(FRAMEBUFFER_ADDRESS))};
+    let buffer=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_ADDRESS))};
+    let bytes=unsafe{read_volatile(core::ptr::addr_of!(FRAMEBUFFER_BYTES))};
+    if framebuffer.is_null()||buffer.is_null()||framebuffer==buffer{return;}
+    for offset in (0..bytes as usize).step_by(4) {
+        let pixel=unsafe{read_volatile(buffer.add(offset).cast::<u32>())};
+        unsafe{write_volatile(framebuffer.add(offset).cast::<u32>(),pixel);}
+    }
+}
+
 fn desktop_render() {
     let address = unsafe { read_volatile(core::ptr::addr_of!(DISPLAY_ADDRESS)) };
     let width = unsafe { read_volatile(core::ptr::addr_of!(DISPLAY_WIDTH)) };
@@ -774,6 +810,7 @@ fn cursor_draw() {
         }
     }}
     unsafe{write_volatile(core::ptr::addr_of_mut!(CURSOR_VISIBLE),true);}
+    present_framebuffer();
 }
 fn cursor_move(dx:i16,dy:i16) {
     cursor_hide();
@@ -1341,6 +1378,7 @@ pub extern "C" fn _start() -> ! {
     initialize_hhdm();
     initialize_physical_allocator();
     initialize_framebuffer_splash();
+    initialize_backbuffer();
     // Draw the graphical workspace, then detach serial output from the
     // framebuffer. The COM1 shell must never clear or overwrite the desktop.
     desktop_render();
