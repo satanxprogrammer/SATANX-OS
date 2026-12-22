@@ -11,6 +11,7 @@ mod heap;
 mod interrupts;
 mod timer;
 mod sync;
+mod paging;
 
 const COM1: u16 = 0x3F8;
 const LIMINE_COMMON_MAGIC_0: u64 = 0xc7b1_dd30_df4c_8b88;
@@ -518,6 +519,19 @@ fn execute_command(line: &str, cwd: &mut [u8; 96], cwd_len: &mut usize) {
         "freetest" => test_frame_reclaim_command(),
         "hhdm" => report_hhdm(),
         "heap" => report_heap(),
+        "vmem" => {
+            serial_write("Active CR3 page-table root: ");
+            serial_write_hex(paging::active_root());
+            serial_write("\\n");
+            let hhdm = unsafe { core::ptr::addr_of!(HHDM_OFFSET).read_volatile() };
+            if hhdm != 0 {
+                match unsafe { paging::translate(hhdm, hhdm) } {
+                    Ok(Some(_)) => serial_write("HHDM page-table walk: mapped\\n"),
+                    Ok(None) => serial_write("HHDM page-table walk: not mapped\\n"),
+                    Err(error) => { serial_write("Page-table walk failed: "); serial_write(error); serial_write("\\n"); }
+                }
+            } else { serial_write("HHDM unavailable\\n"); }
+        },
         "timer" => {
             serial_write("PIT ticks: ");
             serial_write_u64(timer::ticks());
