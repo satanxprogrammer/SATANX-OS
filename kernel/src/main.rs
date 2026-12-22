@@ -207,6 +207,16 @@ fn display_fill_round_rect(
     }
 }
 
+fn display_blend_pixel(address:*mut u8,pitch:u64,width:u64,height:u64,x:u64,y:u64,color:u32,alpha:u8) {
+    if address.is_null()||x>=width||y>=height||alpha==0{return;}
+    let offset=y*pitch+x*4;
+    let old=unsafe{read_volatile(address.add(offset as usize).cast::<u32>())};
+    let a=alpha as u32;let inverse=255-a;
+    let channel=|shift:u32|((((color>>shift)&0xff)*a+((old>>shift)&0xff)*inverse)/255)<<shift;
+    let mixed=channel(16)|channel(8)|channel(0);
+    unsafe{write_volatile(address.add(offset as usize).cast::<u32>(),mixed);}
+}
+
 fn display_blend_rect(
     address:*mut u8,pitch:u64,width:u64,height:u64,
     x:u64,y:u64,rect_width:u64,rect_height:u64,color:u32,alpha:u8,
@@ -279,6 +289,14 @@ fn display_glyph(ch: u8) -> [u8; 7] {
     }
 }
 
+const FONT_GLYPH_WIDTH:usize=24;
+const FONT_GLYPH_BYTES:usize=FONT_GLYPH_WIDTH*FONT_GLYPH_WIDTH;
+#[derive(Clone,Copy)]
+struct CachedGlyph { width:u16,height:u16,xmin:i16,ymin:i16,advance:u16,bitmap:[u8;FONT_GLYPH_BYTES] }
+const EMPTY_GLYPH:CachedGlyph=CachedGlyph{width:0,height:0,xmin:0,ymin:0,advance:8,bitmap:[0;FONT_GLYPH_BYTES]};
+static mut FONT_CACHE:[CachedGlyph;128]=[EMPTY_GLYPH;128];
+static mut FONT_READY:bool=false;
+
 fn display_draw_glyph(address: *mut u8, pitch: u64, width: u64, height: u64,
                       x: u64, y: u64, ch: u8, color: u32) {
     const SCALE: u64 = 2;
@@ -295,6 +313,31 @@ fn display_draw_glyph(address: *mut u8, pitch: u64, width: u64, height: u64,
 
 fn display_draw_text(address: *mut u8, pitch: u64, width: u64, height: u64,
                      mut x: u64, y: u64, text: &str, color: u32) {
+    if unsafe{read_volatile(core::ptr::addr_of!(FONT_READY))} {
+        let baseline=y as i64+15;
+        for byte in text.bytes() {
+            if byte>=128 {x=x.saturating_add(8);continue;}
+            let entry=unsafe{core::ptr::addr_of!(FONT_CACHE).cast::<CachedGlyph>().add(byte as usize)};
+            let glyph_width=unsafe{read_volatile(core::ptr::addr_of!((*entry).width))} as usize;
+            let glyph_height=unsafe{read_volatile(core::ptr::addr_of!((*entry).height))} as usize;
+            let xmin=unsafe{read_volatile(core::ptr::addr_of!((*entry).xmin))} as i64;
+            let ymin=unsafe{read_volatile(core::ptr::addr_of!((*entry).ymin))} as i64;
+            let advance=unsafe{read_volatile(core::ptr::addr_of!((*entry).advance))} as u64;
+            let top=baseline-(ymin+glyph_height as i64);
+            let bitmap=unsafe{core::ptr::addr_of!((*entry).bitmap).cast::<u8>()};
+            for gy in 0..glyph_height {for gx in 0..glyph_width {
+                let alpha=unsafe{read_volatile(bitmap.add(gy*FONT_GLYPH_WIDTH+gx))};
+                if alpha==0{continue;}
+                let px=x as i64+xmin+gx as i64;let py=top+gy as i64;
+                if px>=0&&py>=0 {
+                    display_blend_pixel(address,pitch,width,height,px as u64,py as u64,color,alpha);
+                }
+            }}
+            x=x.saturating_add(advance);
+            if x>=width{break;}
+        }
+        return;
+    }
     for byte in text.bytes() {
         if x.saturating_add(12) >= width { break; }
         display_draw_glyph(address, pitch, width, height, x, y, byte, color);
@@ -702,6 +745,32 @@ fn initialize_framebuffer_splash() {
     serial_write(" @ 32bpp\n");
 }
 
+
+fn initialize_font() {
+    let font_data=&include_bytes!(concat!(env!("OUT_DIR"),"/FiraMono-Regular.ttf"))[..];
+    let font=match fontdue::Font::from_bytes(font_data,fontdue::FontSettings::default()) {
+        Ok(font)=>font,
+        Err(_)=>{serial_write("Graphics: TrueType font load failed; bitmap fallback active\\n");return;}
+    };
+    for code in 32u8..127u8 {
+        let (metrics,bitmap)=font.rasterize(code as char,16.0);
+        if metrics.width>FONT_GLYPH_WIDTH||metrics.height>FONT_GLYPH_WIDTH{continue;}
+        let entry=unsafe{core::ptr::addr_of_mut!(FONT_CACHE).cast::<CachedGlyph>().add(code as usize)};
+        unsafe {
+            write_volatile(core::ptr::addr_of_mut!((*entry).width),metrics.width as u16);
+            write_volatile(core::ptr::addr_of_mut!((*entry).height),metrics.height as u16);
+            write_volatile(core::ptr::addr_of_mut!((*entry).xmin),metrics.xmin as i16);
+            write_volatile(core::ptr::addr_of_mut!((*entry).ymin),metrics.ymin as i16);
+            write_volatile(core::ptr::addr_of_mut!((*entry).advance),(metrics.advance_width as u16).max(1));
+            let target=core::ptr::addr_of_mut!((*entry).bitmap).cast::<u8>();
+            for (index,value) in bitmap.iter().enumerate() {
+                write_volatile(target.add(index),*value);
+            }
+        }
+    }
+    unsafe{write_volatile(core::ptr::addr_of_mut!(FONT_READY),true);}
+    serial_write("Graphics: antialiased Fira Mono font loaded\\n");
+}
 
 fn initialize_backbuffer() {
     let framebuffer=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_ADDRESS))};
@@ -1544,6 +1613,7 @@ pub extern "C" fn _start() -> ! {
     initialize_physical_allocator();
     initialize_framebuffer_splash();
     initialize_backbuffer();
+    initialize_font();
     // Draw the graphical workspace, then detach serial output from the
     // framebuffer. The COM1 shell must never clear or overwrite the desktop.
     desktop_render();
