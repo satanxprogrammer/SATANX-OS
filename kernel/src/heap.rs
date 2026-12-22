@@ -48,16 +48,16 @@ impl KernelHeap{
   Self::release(restore_interrupts);used
  }
  fn allocate(&self,layout:Layout)->*mut u8{
-  Self::acquire();let base=Self::base();unsafe{Self::initialize(base);}
+  let restore_interrupts=Self::acquire();let base=Self::base();unsafe{Self::initialize(base);}
   let mut offset=0usize;let requested=layout.size().max(1);
   while offset+HEADER<=HEAP_SIZE{
    let block_ptr=(base+offset) as *mut Block;
    let block=unsafe{&mut *block_ptr};
    if block.size<HEADER||offset.saturating_add(block.size)>HEAP_SIZE{break;}
    if block.free{
-    let Some(payload)=Self::align_up(base+offset+HEADER+BACKPTR,layout.align()) else{Self::release();return core::ptr::null_mut();};
-    let Some(end)=payload.checked_add(requested) else{Self::release();return core::ptr::null_mut();};
-    let Some(alloc_end)=Self::align_up(end,16) else{Self::release();return core::ptr::null_mut();};
+    let Some(payload)=Self::align_up(base+offset+HEADER+BACKPTR,layout.align()) else{Self::release(restore_interrupts);return core::ptr::null_mut();};
+    let Some(end)=payload.checked_add(requested) else{Self::release(restore_interrupts);return core::ptr::null_mut();};
+    let Some(alloc_end)=Self::align_up(end,16) else{Self::release(restore_interrupts);return core::ptr::null_mut();};
     let block_end=base+offset+block.size;
     if alloc_end<=block_end{
      let remainder=block_end-alloc_end;
@@ -68,19 +68,19 @@ impl KernelHeap{
      }else{block.size=original_size;}
      block.free=false;
      unsafe{write((payload-BACKPTR) as *mut usize,block_ptr as usize);}
-     Self::release();return payload as *mut u8;
+     Self::release(restore_interrupts);return payload as *mut u8;
     }
    }
    offset+=block.size;
   }
-  Self::release();core::ptr::null_mut()
+  Self::release(restore_interrupts);core::ptr::null_mut()
  }
  unsafe fn deallocate(&self,ptr:*mut u8){
   if ptr.is_null(){return;}
-  Self::acquire();let base=Self::base();let address=ptr as usize;
-  if address<base+HEADER+BACKPTR||address>=base+HEAP_SIZE{Self::release();return;}
+  let restore_interrupts=Self::acquire();let base=Self::base();let address=ptr as usize;
+  if address<base+HEADER+BACKPTR||address>=base+HEAP_SIZE{Self::release(restore_interrupts);return;}
   let block_addr=unsafe{read((address-BACKPTR) as *const usize)};
-  if block_addr<base||block_addr>=base+HEAP_SIZE{Self::release();return;}
+  if block_addr<base||block_addr>=base+HEAP_SIZE{Self::release(restore_interrupts);return;}
   let block=block_addr as *mut Block;
   let b=unsafe{&mut *block};
   if !b.free{
@@ -104,7 +104,7 @@ impl KernelHeap{
     if unsafe{(*prev).free}{unsafe{(*prev).size=(*prev).size.saturating_add(b.size);}}
    }
   }
-  Self::release();
+  Self::release(restore_interrupts);
  }
 }
 unsafe impl GlobalAlloc for KernelHeap{
