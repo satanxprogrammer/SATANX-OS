@@ -153,6 +153,7 @@ jobs:
       - name: Boot Limine UEFI system disk in QEMU/OVMF
         run: |
           set +e
+          find /usr/share -iname 'OVMF*fd' -print
           ovmf_code="$(find /usr/share -name 'OVMF_CODE_4M.fd' -print -quit)"
           if [ -z "$ovmf_code" ]; then
             ovmf_code="$(find /usr/share -name 'OVMF_CODE.fd' -print -quit)"
