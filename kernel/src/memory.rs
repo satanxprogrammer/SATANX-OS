@@ -28,7 +28,7 @@ pub struct FrameAllocator {
     cursor: usize,
 }
 
-    /// Clear one frame through the Limine higher-half direct map.
+/// Clear one frame through the Limine higher-half direct map.
 ///
 /// # Safety
 /// The caller must ensure the supplied HHDM offset maps this physical frame.
@@ -82,7 +82,7 @@ impl FrameAllocator {
         Ok(())
     }
 
-/// Allocate one frame and return its physical address.
+    /// Allocate one frame and return its physical address.
     pub fn allocate_frame(&mut self) -> Option<u64> {
         while self.cursor < self.region_count {
             let region = &mut self.regions[self.cursor];
