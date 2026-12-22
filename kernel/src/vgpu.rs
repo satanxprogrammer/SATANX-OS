@@ -373,7 +373,7 @@ impl<B:Backend> VgpuDevice<B>{
  pub fn initialize(&mut self)->Result<Capabilities,VgpuError>{
   let caps=self.backend.initialize()?;
   if caps.abi_major!=ABI_MAJOR{return Err(VgpuError::AbiMismatch);}
-  if caps.max_resources==0||caps.max_command_bytes as usize<COMMAND_HEADER_BYTES{return Err(VgpuError::UnsupportedFeature);}
+  if caps.max_resources==0||(caps.max_command_bytes as usize)<COMMAND_HEADER_BYTES{return Err(VgpuError::UnsupportedFeature);}
   self.caps=Some(caps);self.ready=true;Ok(caps)
  }
  pub fn create_resource(&mut self,kind:ResourceKind,bytes:u64)->Result<ResourceHandle,VgpuError>{
@@ -404,4 +404,34 @@ impl<B:Backend> VgpuDevice<B>{
  pub fn generation(&self)->u32{self.generation}
  pub fn backend_kind(&self)->BackendKind{self.backend.kind()}
  pub fn shutdown(&mut self){self.ready=false;self.backend.shutdown();self.caps=None;}
+}
+
+#[cfg(test)]
+mod device_tests{
+ use super::*;
+ struct MockBackend{completed:u64}
+ impl Backend for MockBackend{
+  fn kind(&self)->BackendKind{BackendKind::Software}
+  fn initialize(&mut self)->Result<Capabilities,VgpuError>{Ok(caps())}
+  fn submit(&mut self,fence:u64,_commands:&[u8])->Result<(),VgpuError>{self.completed=fence;Ok(())}
+  fn poll_completed(&mut self)->Result<Option<u64>,VgpuError>{Ok(if self.completed==0{None}else{Some(self.completed)})}
+  fn reset(&mut self)->Result<Capabilities,VgpuError>{self.completed=0;Ok(caps())}
+  fn shutdown(&mut self){}
+ }
+ fn caps()->Capabilities{Capabilities{abi_major:ABI_MAJOR,abi_minor:ABI_MINOR,acceleration:AccelerationClass::Software,max_width:1024,max_height:768,max_resources:MAX_RESOURCES as u32,max_command_bytes:MAX_BATCH_BYTES as u32,feature_bits:FEATURE_PRESENT|FEATURE_TIMELINE_FENCE}}
+ #[test]fn device_submits_and_retires_fenced_resources(){
+  let mut d=VgpuDevice::new(MockBackend{completed:0},4096);d.initialize().unwrap();
+  let p=d.create_resource(ResourceKind::Pipeline,64).unwrap();
+  let b=d.create_resource(ResourceKind::Buffer,128).unwrap();
+  let mut bytes=[0u8;40];bytes[0..2].copy_from_slice(&OP_DRAW.to_le_bytes());
+  bytes[4..8].copy_from_slice(&40u32.to_le_bytes());bytes[8..16].copy_from_slice(&1u64.to_le_bytes());
+  bytes[16..24].copy_from_slice(&p.0.to_le_bytes());bytes[24..32].copy_from_slice(&b.0.to_le_bytes());bytes[32..36].copy_from_slice(&3u32.to_le_bytes());
+  let fence=d.submit(&bytes).unwrap();assert_eq!(fence,1);assert_eq!(d.destroy_resource(p),Err(VgpuError::ResourceBusy));
+  assert_eq!(d.pump().unwrap(),1);d.destroy_resource(p).unwrap();d.destroy_resource(b).unwrap();
+ }
+ #[test]fn reset_advances_generation_and_invalidates_resources(){
+  let mut d=VgpuDevice::new(MockBackend{completed:0},1024);d.initialize().unwrap();
+  let h=d.create_resource(ResourceKind::Buffer,32).unwrap();let old=d.generation();
+  d.reset().unwrap();assert!(d.generation()>old);assert_eq!(d.destroy_resource(h),Err(VgpuError::StaleHandle));
+ }
 }
