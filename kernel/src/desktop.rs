@@ -69,6 +69,8 @@ impl Rect {
 pub struct Window {
     pub app: App,
     pub bounds: Rect,
+    /// Geometry to restore after leaving maximized mode.
+    pub restore_bounds: Rect,
     pub workspace: u8,
     pub focused: bool,
     pub visible: bool,
@@ -78,6 +80,7 @@ impl Window {
     const EMPTY: Self = Self {
         app: App::Terminal,
         bounds: Rect{x:0,y:0,width:0,height:0},
+        restore_bounds: Rect{x:0,y:0,width:0,height:0},
         workspace: 0, focused:false, visible:false, maximized:false,
     };
 }
@@ -317,8 +320,9 @@ impl Desktop {
         let step=(self.cascade%5)*24; self.cascade=self.cascade.wrapping_add(1);
         let x=((sw-width)/2+step).min(sw.saturating_sub(width));
         let y=(sh-height)/2+step;
+        let bounds=Rect{x,y,width,height};
         self.windows[self.count]=Window{
-            app,bounds:Rect{x,y,width,height},workspace:self.workspace,
+            app,bounds,restore_bounds:bounds,workspace:self.workspace,
             focused:false,visible:true,maximized:false,
         };
         self.count+=1; self.focus(self.count-1);
@@ -376,11 +380,15 @@ impl Desktop {
         let (sw,sh)=self.screen;
         let win=&mut self.windows[i];
         if win.maximized {
-            win.bounds.width=680.min(sw.saturating_sub(80));
-            win.bounds.height=460.min(sh.saturating_sub(150));
-            win.bounds.x=(sw-win.bounds.width)/2; win.bounds.y=(sh-win.bounds.height)/2;
+            let saved=win.restore_bounds;
+            let width=saved.width.min(sw.saturating_sub(16)).max(1);
+            let height=saved.height.min(sh.saturating_sub(94)).max(1);
+            let x=saved.x.min(sw.saturating_sub(width));
+            let y=saved.y.clamp(38,sh.saturating_sub(height).saturating_sub(48));
+            win.bounds=Rect{x,y,width,height};
             win.maximized=false;
         } else {
+            win.restore_bounds=win.bounds;
             win.bounds=Rect{x:8,y:46,width:sw.saturating_sub(16),height:sh.saturating_sub(116)};
             win.maximized=true;
         }
@@ -519,7 +527,11 @@ impl Desktop {
                 let (sw,sh)=self.screen;let r=self.windows[i].bounds;
                 if r.x<=18 {self.windows[i].bounds=Rect{x:8,y:46,width:sw/2-12,height:sh.saturating_sub(116)};}
                 else if r.x+r.width>=sw.saturating_sub(18) {self.windows[i].bounds=Rect{x:sw/2+4,y:46,width:sw/2-12,height:sh.saturating_sub(116)};}
-                else if r.y<=40 {self.windows[i].bounds=Rect{x:8,y:46,width:sw.saturating_sub(16),height:sh.saturating_sub(116)};self.windows[i].maximized=true;}
+                else if r.y<=40 {
+                    self.windows[i].restore_bounds=r;
+                    self.windows[i].bounds=Rect{x:8,y:46,width:sw.saturating_sub(16),height:sh.saturating_sub(116)};
+                    self.windows[i].maximized=true;
+                }
             }
         }
         if dragged||resized{DesktopAction::Redraw}else{DesktopAction::None}
@@ -668,10 +680,14 @@ mod tests {
     #[test] fn maximize_and_restore_toggle_window_geometry() {
         let mut d=Desktop::new(1280,800);
         d.open(App::Terminal);
+        let original=Rect{x:173,y:121,width:777,height:511};
+        d.windows[0].bounds=original;
         d.toggle_maximize();
         assert!(d.windows()[0].maximized);
+        assert_eq!(d.windows()[0].restore_bounds,original);
         d.toggle_maximize();
         assert!(!d.windows()[0].maximized);
+        assert_eq!(d.windows()[0].bounds,original);
     }
     #[test] fn settings_window_changes_theme_from_pointer_click() {
         let mut d=Desktop::new(1280,800);
