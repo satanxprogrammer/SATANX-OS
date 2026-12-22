@@ -153,9 +153,12 @@ jobs:
       - name: Boot Limine UEFI system disk in QEMU/OVMF
         run: |
           set +e
+          ovmf_code="$(find /usr/share -iname 'OVMF_CODE*.fd' -print -quit)"
+          test -n "$ovmf_code"
+          echo "Using OVMF firmware: $ovmf_code"
           printf 'uname\r\nmem\r\n' | timeout 10s qemu-system-x86_64 \
             -machine q35 -m 512M -smp 2 \
-            -drive if=pflash,unit=0,format=raw,file=/usr/share/OVMF/OVMF_CODE.fd,readonly=on \
+            -drive if=pflash,unit=0,format=raw,file="$ovmf_code",readonly=on \
             -device ich9-ahci,id=sata \
             -drive if=none,id=uefi_disk,format=raw,file=satanx-uefi.img \
             -device ide-hd,drive=uefi_disk,bus=sata.0,bootindex=1 \
