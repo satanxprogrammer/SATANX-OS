@@ -16,6 +16,7 @@ mod scheduler;
 mod vgpu;
 mod pci;
 mod keyboard;
+mod mouse;
 
 const COM1: u16 = 0x3F8;
 const LIMINE_COMMON_MAGIC_0: u64 = 0xc7b1_dd30_df4c_8b88;
@@ -29,6 +30,10 @@ static mut DISPLAY_PITCH: u64 = 0;
 static mut DISPLAY_CURSOR_X: u64 = 32;
 static mut DISPLAY_CURSOR_Y: u64 = 136;
 static mut DISPLAY_CONSOLE_ACTIVE: bool = false;
+static mut CURSOR_X: u64 = 0;
+static mut CURSOR_Y: u64 = 0;
+static mut CURSOR_VISIBLE: bool = false;
+static mut CURSOR_BACKGROUND: [u32; 216] = [0; 216];
 
 static FRAME_ALLOCATOR: sync::IrqSpinLock<memory::FrameAllocator> = sync::IrqSpinLock::new(memory::FrameAllocator::new());
 static mut HHDM_OFFSET: u64 = 0;
@@ -699,6 +704,95 @@ fn desktop_render() {
     display_fill_rect(address,pitch,width,height,0,height-14,width,14,0x0010_1928);
     display_draw_text(address,pitch,width,height,18,height-10,"READY",0x0039_d5ff);
     display_draw_text(address,pitch,width,height,width.saturating_sub(150),height-10,"512M  |  X86_64",0x008b_a3ba);
+}
+
+const POINTER_MASK: [u16; 18] = [
+    0x800,0xC00,0xE00,0xF00,0xF80,0xFC0,0xFE0,0xFF0,0xFF8,
+    0xF80,0xDC0,0x8E0,0x060,0x070,0x030,0x030,0,0,
+];
+
+fn cursor_hide() {
+    let address=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_ADDRESS))};
+    let pitch=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_PITCH))};
+    let width=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_WIDTH))};
+    let height=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_HEIGHT))};
+    if address.is_null() || !unsafe{read_volatile(core::ptr::addr_of!(CURSOR_VISIBLE))} { return; }
+    let x=unsafe{read_volatile(core::ptr::addr_of!(CURSOR_X))};
+    let y=unsafe{read_volatile(core::ptr::addr_of!(CURSOR_Y))};
+    for row in 0..18u64 { for col in 0..12u64 {
+        if x+col>=width || y+row>=height { continue; }
+        let off=(y+row)*pitch+(x+col)*4;
+        let saved=unsafe{read_volatile(core::ptr::addr_of!(CURSOR_BACKGROUND).cast::<u32>().add((row*12+col) as usize))};
+        unsafe{write_volatile(address.add(off as usize).cast::<u32>(),saved);}
+    }}
+    unsafe{write_volatile(core::ptr::addr_of_mut!(CURSOR_VISIBLE),false);}
+}
+fn cursor_draw() {
+    let address=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_ADDRESS))};
+    let pitch=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_PITCH))};
+    let width=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_WIDTH))};
+    let height=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_HEIGHT))};
+    if address.is_null() || width<12 || height<18 { return; }
+    let x=unsafe{read_volatile(core::ptr::addr_of!(CURSOR_X))}.min(width-12);
+    let y=unsafe{read_volatile(core::ptr::addr_of!(CURSOR_Y))}.min(height-18);
+    unsafe{write_volatile(core::ptr::addr_of_mut!(CURSOR_X),x);write_volatile(core::ptr::addr_of_mut!(CURSOR_Y),y);}
+    for row in 0..18u64 { for col in 0..12u64 {
+        let off=(y+row)*pitch+(x+col)*4; let slot=(row*12+col) as usize;
+        let old=unsafe{read_volatile(address.add(off as usize).cast::<u32>())};
+        unsafe{write_volatile(core::ptr::addr_of_mut!(CURSOR_BACKGROUND).cast::<u32>().add(slot),old);}
+        if POINTER_MASK[row as usize] & (1 << (11-col)) != 0 {
+            let edge=col==0 || row==0
+                || (col>0 && POINTER_MASK[row as usize] & (1 << (12-col))==0)
+                || (row>0 && POINTER_MASK[(row-1) as usize] & (1 << (11-col))==0);
+            unsafe{write_volatile(address.add(off as usize).cast::<u32>(),if edge{0x0006_0b12}else{0x00f4_f8ff});}
+        }
+    }}
+    unsafe{write_volatile(core::ptr::addr_of_mut!(CURSOR_VISIBLE),true);}
+}
+fn cursor_move(dx:i16,dy:i16) {
+    cursor_hide();
+    let width=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_WIDTH))};
+    let height=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_HEIGHT))};
+    let x=unsafe{read_volatile(core::ptr::addr_of!(CURSOR_X))} as i64;
+    let y=unsafe{read_volatile(core::ptr::addr_of!(CURSOR_Y))} as i64;
+    unsafe{
+        write_volatile(core::ptr::addr_of_mut!(CURSOR_X),(x+dx as i64).clamp(0,width.saturating_sub(12) as i64) as u64);
+        write_volatile(core::ptr::addr_of_mut!(CURSOR_Y),(y+dy as i64).clamp(0,height.saturating_sub(18) as i64) as u64);
+    }
+    cursor_draw();
+}
+fn desktop_panel_render(panel:u8) {
+    if panel==0{return;}
+    let a=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_ADDRESS))};
+    let w=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_WIDTH))};
+    let h=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_HEIGHT))};
+    let p=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_PITCH))};
+    let x=w/2-230; let y=h/2-150;
+    display_fill_rect(a,p,w,h,x+5,y+7,460,300,0x0004_080e);
+    display_fill_rect(a,p,w,h,x,y,460,300,0x0018_2639);
+    display_fill_rect(a,p,w,h,x,y,460,42,0x0026_3b54);
+    let heading=match panel{1=>"APPLICATION LAUNCHER",2=>"TERMINAL",3=>"FILES",4=>"SETTINGS",5=>"SYSTEM MONITOR",_=>"WORKSPACE"};
+    let detail=match panel{2=>"USE THE CODESPACE TERMINAL FOR COMMANDS.",3=>"VIRTUAL FILESYSTEM - WORK IN PROGRESS.",4=>"MORE CONTROLS WILL BE ADDED HERE.",5=>"LIVE METRICS ARE NOT CONNECTED YET.",_=>"CLICK AN APP ICON OR CLOSE THIS PANEL."};
+    display_draw_text(a,p,w,h,x+18,y+16,heading,0x00f4_f8ff);
+    display_fill_rect(a,p,w,h,x+420,y+12,22,22,0x00a9_4050);
+    display_draw_text(a,p,w,h,x+426,y+19,"X",0x00ffffff);
+    display_draw_text(a,p,w,h,x+24,y+76,detail,0x0039_d5ff);
+    display_draw_text(a,p,w,h,x+24,y+118,"MOUSE INPUT: PS/2 POLLING",0x00d0_dbea);
+    display_draw_text(a,p,w,h,x+24,y+154,"VGPU: SOFTWARE FRAMEBUFFER",0x008b_a3ba);
+}
+fn desktop_mouse_click(x:u64,y:u64,w:u64,h:u64,panel:&mut u8) {
+    if *panel!=0 {
+        let left=w/2-230; let top=h/2-150;
+        if x>=left+410 && x<=left+452 && y>=top && y<=top+42 {*panel=0;}
+        return;
+    }
+    if x<=80 && y>=h.saturating_sub(88) {*panel=1;}
+    else if y>=h.saturating_sub(70) && x>=w/2-155 && x<=w/2+155 {
+        *panel=(((x-(w/2-155))/58).min(4)+2) as u8;
+    } else if x<=82 && y>=76 && y<=370 {
+        *panel=(((y-76)/60).min(4)+2) as u8;
+    }
+    if *panel!=0 { cursor_hide(); desktop_panel_render(*panel); cursor_draw(); }
 }
 
 fn desktop_loop() -> ! {
