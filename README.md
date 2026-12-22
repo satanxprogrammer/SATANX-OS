@@ -15,7 +15,7 @@ The [SATANX programming language and compiler](https://github.com/satanxprogramm
 
 ## Current engineering state
 
-**Early freestanding kernel with an interactive COM1 serial terminal.** The kernel now boots through Limine in both BIOS and UEFI QEMU tests, initializes the Limine framebuffer, validates and reports the complete memory map, and exposes a small built-in shell with a bounded volatile RAM filesystem. This is still an early kernel prototype, not a complete desktop OS or userspace environment.
+**Early freestanding kernel with an experimental graphical desktop prototype and interactive COM1 serial terminal.** The kernel boots through Limine in BIOS and UEFI QEMU tests, initializes the framebuffer, validates the memory map, and exposes a built-in shell with a bounded volatile RAM filesystem. The desktop work now includes a double-buffered framebuffer surface, a polling PS/2 mouse and keyboard path, a visible guest cursor, a retained window-state model, draggable/resizable/minimizable windows, four workspaces, a launcher, and initial application surfaces. Those surfaces are still prototypes: the compositor, scalable font/icon pipeline, full input stack, graphical terminal, and functional applications remain unfinished.
 
 - [x] Dedicated OS repository and Rust workspace
 - [x] Freestanding x86-64 kernel entry point and CI build verification
