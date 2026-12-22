@@ -533,7 +533,9 @@ fn execute_command(line: &str, cwd: &mut [u8; 96], cwd_len: &mut usize) {
                 }
             } else { serial_write("HHDM unavailable\\n"); }
         },
-        "schedtest" => run_scheduler_self_test(),\n        "vmtest" => run_virtual_memory_self_test(),\n        "timer" => {
+        "schedtest" => run_scheduler_self_test(),
+        "vmtest" => run_virtual_memory_self_test(),
+        "timer" => {
             serial_write("PIT ticks: ");
             serial_write_u64(timer::ticks());
             serial_write(" uptime-ms: ");
