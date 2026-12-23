@@ -272,17 +272,17 @@ jobs:
           test -n "$ovmf_code"
           set +e
           ( sleep 12; printf 'disk\r\n'; sleep 1 ) | timeout 25s qemu-system-x86_64 \
-            -machine q35 -cpu max -m 512M -smp 2 \\
-            -drive if=pflash,unit=0,format=raw,file="$ovmf_code",readonly=on \\
-            -drive if=pflash,unit=1,format=raw,file=ovmf-vars.fd \\
-            -device ich9-ahci,id=sata \\
-            -drive if=none,id=uefi_disk,format=raw,file=satanx-uefi.img \\
-            -device ide-hd,drive=uefi_disk,bus=sata.0,bootindex=1 \\
-            -drive if=none,id=data_disk,format=raw,file=satanx-data.img \\
-            -device ide-hd,drive=data_disk,bus=sata.1 \\
-            -boot order=c -net none \\
-            -debugcon file:ovmf-reboot-debug.log -global isa-debugcon.iobase=0x402 \\
-            -display none -serial stdio -monitor none \\
+            -machine q35 -cpu max -m 512M -smp 2 \
+            -drive if=pflash,unit=0,format=raw,file="$ovmf_code",readonly=on \
+            -drive if=pflash,unit=1,format=raw,file=ovmf-vars.fd \
+            -device ich9-ahci,id=sata \
+            -drive if=none,id=uefi_disk,format=raw,file=satanx-uefi.img \
+            -device ide-hd,drive=uefi_disk,bus=sata.0,bootindex=1 \
+            -drive if=none,id=data_disk,format=raw,file=satanx-data.img \
+            -device ide-hd,drive=data_disk,bus=sata.1 \
+            -boot order=c -net none \
+            -debugcon file:ovmf-reboot-debug.log -global isa-debugcon.iobase=0x402 \
+            -display none -serial stdio -monitor none \
             -no-reboot -no-shutdown > qemu-reboot-serial.log 2>&1
           qemu_status=$?
           set -e
