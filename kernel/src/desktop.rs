@@ -505,6 +505,16 @@ impl Desktop {
         self.reflow();
         DesktopAction::Redraw
     }
+    /// Move the focused window to the adjacent workspace, wrapping at either end.
+    pub fn move_focused_to_adjacent_workspace(&mut self,delta:i8)->DesktopAction {
+        if delta==0{return DesktopAction::None;}
+        let target=if delta<0 {
+            if self.workspace==0 {WORKSPACES-1} else {self.workspace-1}
+        } else {
+            (self.workspace+1)%WORKSPACES
+        };
+        self.move_focused_to_workspace(target)
+    }
     /// Move the focused window to another workspace without leaving the current one.
     pub fn move_focused_to_workspace(&mut self,workspace:u8)->DesktopAction {
         if workspace>=WORKSPACES{return DesktopAction::None;}
@@ -1170,6 +1180,21 @@ mod tests {
         d.open(App::Browser);d.switch_workspace(0);
         assert_eq!(d.windows()[0].app,App::Terminal);
     }
+    #[test] fn moving_focused_window_to_adjacent_workspace_wraps_and_keeps_current_workspace() {
+        let mut d=Desktop::new(1280,800);
+        d.open(App::Terminal);
+        assert_eq!(d.move_focused_to_adjacent_workspace(-1),DesktopAction::Redraw);
+        assert_eq!(d.workspace(),0);
+        assert_eq!(d.windows()[0].workspace,3);
+        assert_eq!(d.focused_index(),None);
+        d.switch_workspace(3);
+        d.open(App::Files);
+        assert_eq!(d.move_focused_to_adjacent_workspace(1),DesktopAction::Redraw);
+        assert_eq!(d.windows()[1].workspace,0);
+        assert_eq!(d.workspace(),3);
+        assert_eq!(d.focused_index(),Some(0));
+    }
+
     #[test] fn moving_focused_window_to_another_workspace_keeps_current_workspace() {
         let mut d=Desktop::new(1280,800);
         d.open(App::Terminal);
