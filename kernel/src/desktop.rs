@@ -103,6 +103,7 @@ pub struct Desktop {
     dragging:Option<usize>,
     resizing:Option<usize>,
     drag_offset:(u64,u64),
+    pointer:(u64,u64),
     resize_start:(u64,u64,u64,u64),
     screen:(u64,u64),
     cascade:u64,
@@ -127,7 +128,7 @@ impl Desktop {
     pub const fn new(width:u64,height:u64)->Self {
         Self {
             windows:[Window::EMPTY;MAX_WINDOWS],count:0,focused:None,
-            workspace:0,layout:LayoutMode::Tiling,theme:ThemeId::Midnight,dragging:None,drag_offset:(0,0),screen:(width,height),
+            workspace:0,layout:LayoutMode::Tiling,theme:ThemeId::Midnight,dragging:None,drag_offset:(0,0),pointer:(0,0),screen:(width,height),
             cascade:0,launcher_open:false,resizing:None,resize_start:(0,0,0,0),hovered:None,launcher_query:[0;32],launcher_query_len:0,context_menu:None,quick_settings:false,
         }
     }
@@ -491,6 +492,7 @@ impl Desktop {
         DesktopAction::Redraw
     }
     pub fn pointer_down(&mut self,x:u64,y:u64)->DesktopAction {
+        self.pointer=(x,y);
         let (sw,sh)=self.screen;
         if self.quick_settings {
             if y<38&&x<170 {
@@ -638,6 +640,7 @@ impl Desktop {
         if changed { DesktopAction::Redraw } else { DesktopAction::None }
     }
     pub fn pointer_move(&mut self,x:u64,y:u64)->DesktopAction {
+        self.pointer=(x,y);
         if let Some(i)=self.resizing {
             let (sw,sh)=self.screen;
             let (sx,sy,start_w,start_h)=self.resize_start;
@@ -669,8 +672,7 @@ impl Desktop {
                 // The pointer is tracked relative to the dragged titlebar.
                 // Dropping over one of the four top-right workspace chips
                 // moves the window and follows it to the destination.
-                let pointer_x=r.x.saturating_add(self.drag_offset.0);
-                let pointer_y=r.y.saturating_add(self.drag_offset.1);
+                let (pointer_x,pointer_y)=self.pointer;
                 let workspace_left=sw.saturating_sub(220);
                 if pointer_y<38 && pointer_x>=workspace_left && pointer_x<workspace_left+192 {
                     let target=((pointer_x-workspace_left)/48).min(3) as u8;
