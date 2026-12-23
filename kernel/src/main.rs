@@ -1721,6 +1721,11 @@ fn terminal_loop() -> ! {
                             }
                         }
                     }
+                } else if key.super_key && key.shift && !key.extended {
+                    if let 0x02..=0x05 = key.code {
+                        let action=desktop_state.move_focused_to_workspace(key.code-0x02);
+                        if action!=desktop::DesktopAction::None {cursor_hide();desktop_render_all(&desktop_state);cursor_draw();}
+                    }
                 } else if key.super_key && !key.extended {
                     match key.code {
                         0x02..=0x05 => {
