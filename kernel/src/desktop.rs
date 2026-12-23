@@ -596,7 +596,23 @@ impl Desktop {
                 if x>=win.bounds.x+win.bounds.width.saturating_sub(104) {
                     return self.minimize_focused();
                 }
-                if !win.maximized {
+                if win.maximized {
+                    // Restore under the pointer, keeping its relative position
+                    // across the titlebar, then continue the same drag.
+                    let saved=win.restore_bounds;
+                    let relative_x=x.saturating_sub(win.bounds.x);
+                    let offset_x=relative_x.saturating_mul(saved.width)
+                        .checked_div(win.bounds.width.max(1)).unwrap_or(0)
+                        .min(saved.width.saturating_sub(40));
+                    let offset_y=y.saturating_sub(win.bounds.y).min(20);
+                    self.toggle_maximize();
+                    let current=self.windows[i].bounds;
+                    let nx=x.saturating_sub(offset_x).min(sw.saturating_sub(current.width));
+                    let ny=y.saturating_sub(offset_y).clamp(38,sh.saturating_sub(current.height).saturating_sub(48));
+                    self.windows[i].bounds.x=nx;self.windows[i].bounds.y=ny;
+                    self.dragging=Some(i);
+                    self.drag_offset=(x-nx,y-ny);
+                } else {
                     let old=win.bounds;
                     self.windows[i].restore_bounds=old;
                     if self.layout==LayoutMode::Tiling { self.toggle_layout(); }
@@ -854,6 +870,26 @@ mod tests {
         assert_eq!(d.restore_focused(),DesktopAction::Redraw);
         assert!(!d.windows()[0].maximized);
         assert_eq!(d.windows()[0].bounds,original);
+    }
+
+    #[test] fn dragging_maximized_titlebar_restores_and_moves_window() {
+        let mut d=Desktop::new(1280,800);
+        d.toggle_layout();
+        d.open(App::Terminal);
+        let original=d.windows()[0].bounds;
+        assert_eq!(d.toggle_maximize(),DesktopAction::Redraw);
+        let maximized=d.windows()[0].bounds;
+        let start_x=maximized.x+maximized.width/2;
+        let start_y=maximized.y+16;
+        assert_eq!(d.pointer_down(start_x,start_y),DesktopAction::Redraw);
+        assert!(!d.windows()[0].maximized);
+        assert_eq!(d.dragging,Some(0));
+        assert_eq!(d.windows()[0].bounds.width,original.width);
+        assert_eq!(d.windows()[0].bounds.height,original.height);
+        assert_eq!(d.pointer_move(700,180),DesktopAction::Redraw);
+        assert_eq!(d.pointer_up(),DesktopAction::Redraw);
+        assert_ne!(d.windows()[0].bounds,original);
+        assert!(!d.windows()[0].maximized);
     }
 
     #[test] fn opens_and_focuses_windows() {
