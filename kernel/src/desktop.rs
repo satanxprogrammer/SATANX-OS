@@ -645,9 +645,15 @@ impl Desktop {
         if dragged {
             if let Some(i)=self.focused {
                 let (sw,sh)=self.screen;let r=self.windows[i].bounds;
-                if r.x<=18 {self.windows[i].bounds=Rect{x:8,y:46,width:sw/2-12,height:sh.saturating_sub(116)};}
-                else if r.x+r.width>=sw.saturating_sub(18) {self.windows[i].bounds=Rect{x:sw/2+4,y:46,width:sw/2-12,height:sh.saturating_sub(116)};}
-                else if r.y<=40 {
+                if r.x<=18 {
+                    self.windows[i].restore_bounds=r;
+                    self.windows[i].bounds=Rect{x:8,y:46,width:(sw/2).saturating_sub(12),height:sh.saturating_sub(116)};
+                    self.windows[i].maximized=true;
+                } else if r.x+r.width>=sw.saturating_sub(18) {
+                    self.windows[i].restore_bounds=r;
+                    self.windows[i].bounds=Rect{x:sw/2+4,y:46,width:sw.saturating_sub(sw/2+12),height:sh.saturating_sub(116)};
+                    self.windows[i].maximized=true;
+                } else if r.y<=40 {
                     self.windows[i].restore_bounds=r;
                     self.windows[i].bounds=Rect{x:8,y:46,width:sw.saturating_sub(16),height:sh.saturating_sub(116)};
                     self.windows[i].maximized=true;
@@ -823,6 +829,36 @@ mod tests {
         assert_eq!(d.focused_index(),Some(1));
         assert_eq!(d.windows()[1].app,App::Terminal);
     }
+    #[test] fn dragging_window_to_left_edge_snaps_and_restores_geometry() {
+        let mut d=Desktop::new(1280,800);
+        d.toggle_layout();
+        d.open(App::Terminal);
+        let original=d.windows()[0].bounds;
+        assert_eq!(d.pointer_down(original.x+140,original.y+16),DesktopAction::Redraw);
+        assert_eq!(d.pointer_move(0,original.y+16),DesktopAction::Redraw);
+        assert_eq!(d.pointer_up(),DesktopAction::Redraw);
+        assert!(d.windows()[0].maximized);
+        assert_eq!(d.windows()[0].bounds.x,8);
+        assert_eq!(d.restore_focused(),DesktopAction::Redraw);
+        assert!(!d.windows()[0].maximized);
+        assert_eq!(d.windows()[0].bounds,original);
+    }
+    #[test] fn dragging_window_to_right_edge_snaps_and_restores_geometry() {
+        let mut d=Desktop::new(1280,800);
+        d.toggle_layout();
+        d.open(App::Terminal);
+        let original=d.windows()[0].bounds;
+        assert_eq!(d.pointer_down(original.x+140,original.y+16),DesktopAction::Redraw);
+        let target_x=1280u64.saturating_sub(original.width).saturating_add(10);
+        assert_eq!(d.pointer_move(target_x,original.y+16),DesktopAction::Redraw);
+        assert_eq!(d.pointer_up(),DesktopAction::Redraw);
+        assert!(d.windows()[0].maximized);
+        assert!(d.windows()[0].bounds.x>=1280/2);
+        assert_eq!(d.restore_focused(),DesktopAction::Redraw);
+        assert!(!d.windows()[0].maximized);
+        assert_eq!(d.windows()[0].bounds,original);
+    }
+
     #[test] fn opens_and_focuses_windows() {
         let mut d=Desktop::new(1280,800);
         assert_eq!(d.open(App::Terminal),DesktopAction::Launch(App::Terminal));
