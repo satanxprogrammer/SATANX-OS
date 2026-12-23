@@ -210,7 +210,7 @@ jobs:
           cp "$ovmf_vars" ovmf-vars.fd
           echo "Using OVMF firmware: $ovmf_code"
           echo "Using OVMF variables: $ovmf_vars"
-          ( sleep 12; printf 'uname\r\nschedtest\r\nvmtest\r\nheaptest\r\npci\r\ngfxdemo\r\nvmem\r\nmem\r\nhhdm\r\ntimer\r\nheap\r\nint3\r\npalloc\r\nfreetest\r\npfault\r\n'; sleep 1 ) | timeout 25s qemu-system-x86_64 \
+          ( sleep 12; printf 'uname\r\nschedtest\r\nvmtest\r\nheaptest\r\npci\r\ndisk\r\ndiskread 0\r\ngfxdemo\r\nvmem\r\nmem\r\nhhdm\r\ntimer\r\nheap\r\nint3\r\npalloc\r\nfreetest\r\npfault\r\n'; sleep 1 ) | timeout 25s qemu-system-x86_64 \
             -machine q35 -cpu max -m 512M -smp 2 \
             -drive if=pflash,unit=0,format=raw,file="$ovmf_code",readonly=on \
             -drive if=pflash,unit=1,format=raw,file=ovmf-vars.fd \
@@ -240,6 +240,8 @@ jobs:
           test "$reported_entries" -eq "$expected_entries"
           grep -F "SATANX-OS x86_64 freestanding-kernel" qemu-uefi-serial.log
           grep -F "PCI enumeration complete: devices=" qemu-uefi-serial.log
+          grep -F "Storage: AHCI SATA disk detected:" qemu-uefi-serial.log
+          grep -F "Disk sector 0 read OK; first 16 bytes:" qemu-uefi-serial.log
           grep -F "Software renderer: framebuffer scene drawn (2D fallback)" qemu-uefi-serial.log
           grep -F "HHDM virtual offset: 0x" qemu-uefi-serial.log
           grep -F "Active CR3 page-table root: 0x" qemu-uefi-serial.log
