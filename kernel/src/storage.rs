@@ -63,6 +63,7 @@ impl AhciDisk {
         unsafe { reg_write(abar_virtual, 0x04, ghc | (1 << 31)); }
         let implemented = unsafe { reg_read(abar_virtual, 0x0c) };
         for port_number in 0..32u8 {
+            if preferred_port.is_some_and(|wanted| wanted != port_number) { continue; }
             if implemented & (1 << port_number) == 0 { continue; }
             let port = unsafe { abar_virtual.add(0x100 + port_number as usize * 0x80) };
             let ssts = unsafe { reg_read(port, 0x28) };
