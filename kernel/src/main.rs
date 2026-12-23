@@ -575,6 +575,19 @@ fn initialize_storage() {
             serial_write(" port=");
             serial_write_u64(disk.port_number() as u64);
             serial_write("\n");
+            match storage::read_gpt(&mut disk) {
+                Ok(table) => {
+                    let used = table.partitions.iter().filter(|p| p.is_used()).count();
+                    serial_write("Storage: GPT primary table valid; partitions=");
+                    serial_write_u64(used as u64);
+                    serial_write("\\n");
+                }
+                Err(error) => {
+                    serial_write("Storage: GPT not mounted: ");
+                    serial_write(error);
+                    serial_write("\\n");
+                }
+            }
             unsafe { core::ptr::addr_of_mut!(STORAGE_DISK).write(Some(disk)); }
         }
         Err(error) => {
