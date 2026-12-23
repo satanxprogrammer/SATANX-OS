@@ -1721,6 +1721,25 @@ fn terminal_loop() -> ! {
                             }
                         }
                     }
+                } else if key.ctrl && key.alt && key.shift && !key.extended {
+                    if let 0x02..=0x05 = key.code {
+                        let action=desktop_state.move_focused_to_workspace(key.code-0x02);
+                        if action!=desktop::DesktopAction::None {cursor_hide();desktop_render_all(&desktop_state);cursor_draw();}
+                    }
+                } else if key.ctrl && key.alt && key.extended && (key.code==0x48 || key.code==0x50 || key.code==0x4b || key.code==0x4d) {
+                    let action=match key.code {
+                        0x48=>desktop_state.toggle_maximize(),
+                        0x50=>desktop_state.restore_focused(),
+                        0x4b=>desktop_state.snap_focused(false),
+                        0x4d=>desktop_state.snap_focused(true),
+                        _=>desktop::DesktopAction::None,
+                    };
+                    if action!=desktop::DesktopAction::None {cursor_hide();desktop_render_all(&desktop_state);cursor_draw();}
+                } else if key.ctrl && key.alt && !key.extended {
+                    if let 0x02..=0x05 = key.code {
+                        let action=desktop_state.switch_workspace(key.code-0x02);
+                        if action!=desktop::DesktopAction::None {cursor_hide();desktop_render_all(&desktop_state);cursor_draw();}
+                    }
                 } else if key.super_key && key.shift && !key.extended {
                     if let 0x02..=0x05 = key.code {
                         let action=desktop_state.move_focused_to_workspace(key.code-0x02);
