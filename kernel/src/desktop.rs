@@ -446,6 +446,13 @@ impl Desktop {
         self.reflow();
         DesktopAction::WorkspaceChanged(workspace)
     }
+    /// Restore the focused window only when it is currently maximized.
+    pub fn restore_focused(&mut self)->DesktopAction {
+        if let Some(i)=self.focused {
+            if self.windows[i].maximized{return self.toggle_maximize();}
+        }
+        DesktopAction::None
+    }
     pub fn toggle_maximize(&mut self)->DesktopAction {
         let Some(i)=self.focused else{return DesktopAction::None};
         self.layout=LayoutMode::Floating;
@@ -1056,6 +1063,19 @@ mod tests {
         assert_eq!(r.width,500);
         assert_eq!(r.height,386);
     }
+    #[test] fn restore_focused_restores_maximized_window_but_ignores_normal_window() {
+        let mut d=Desktop::new(1280,800);
+        d.toggle_layout();
+        d.open(App::Terminal);
+        let original=d.windows()[0].bounds;
+        assert_eq!(d.restore_focused(),DesktopAction::None);
+        assert_eq!(d.toggle_maximize(),DesktopAction::Redraw);
+        assert!(d.windows()[0].maximized);
+        assert_eq!(d.restore_focused(),DesktopAction::Redraw);
+        assert!(!d.windows()[0].maximized);
+        assert_eq!(d.windows()[0].bounds,original);
+    }
+
     #[test] fn top_edge_snap_remembers_geometry_for_restore() {
         let mut d=Desktop::new(1280,800);
         d.toggle_layout();
