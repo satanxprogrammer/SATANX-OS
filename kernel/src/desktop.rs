@@ -111,6 +111,7 @@ pub struct Desktop {
     hovered:Option<HoverTarget>,
     launcher_query:[u8;32],
     launcher_query_len:usize,
+    launcher_selection:usize,
     context_menu:Option<(u64,u64)>,
     quick_settings:bool,
 }
@@ -129,7 +130,7 @@ impl Desktop {
         Self {
             windows:[Window::EMPTY;MAX_WINDOWS],count:0,focused:None,
             workspace:0,layout:LayoutMode::Tiling,theme:ThemeId::Midnight,dragging:None,drag_offset:(0,0),pointer:(0,0),screen:(width,height),
-            cascade:0,launcher_open:false,resizing:None,resize_start:(0,0,0,0),hovered:None,launcher_query:[0;32],launcher_query_len:0,context_menu:None,quick_settings:false,
+            cascade:0,launcher_open:false,resizing:None,resize_start:(0,0,0,0),hovered:None,launcher_query:[0;32],launcher_query_len:0,launcher_selection:0,context_menu:None,quick_settings:false,
         }
     }
     pub fn windows(&self)->&[Window] { &self.windows[..self.count] }
@@ -227,26 +228,43 @@ impl Desktop {
         }
         (apps,count)
     }
+    pub const fn launcher_selection(&self)->usize { self.launcher_selection }
+    pub fn launcher_move_selection(&mut self,delta:i8)->DesktopAction {
+        if !self.launcher_open{return DesktopAction::None;}
+        let (_,count)=self.launcher_matches();
+        if count==0 {self.launcher_selection=0;return DesktopAction::None;}
+        self.launcher_selection=if delta<0 {
+            if self.launcher_selection==0 {count-1} else {self.launcher_selection-1}
+        } else {
+            (self.launcher_selection+1)%count
+        };
+        DesktopAction::Redraw
+    }
+    pub fn launcher_activate(&mut self)->DesktopAction {
+        if !self.launcher_open{return DesktopAction::None;}
+        let (apps,count)=self.launcher_matches();
+        if count==0{return DesktopAction::None;}
+        let app=apps[self.launcher_selection.min(count-1)];
+        self.launcher_open=false;self.launcher_query_len=0;self.launcher_selection=0;
+        self.open(app)
+    }
     pub fn launcher_key(&mut self,byte:u8)->DesktopAction {
         if byte==8||byte==127 {
             if self.launcher_query_len>0 {self.launcher_query_len-=1;self.launcher_query[self.launcher_query_len]=0;return DesktopAction::Redraw;}
             return DesktopAction::None;
         }
         if byte==10||byte==13 {
-            let (apps,count)=self.launcher_matches();
-            if count==0{return DesktopAction::None;}
-            self.launcher_open=false;self.launcher_query_len=0;
-            return self.open(apps[0]);
+            return self.launcher_activate();
         }
         if (0x20..=0x7e).contains(&byte)&&self.launcher_query_len<31 {
             self.launcher_query[self.launcher_query_len]=byte.to_ascii_lowercase();
-            self.launcher_query_len+=1;
+            self.launcher_query_len+=1;self.launcher_selection=0;
             return DesktopAction::Redraw;
         }
         DesktopAction::None
     }
     pub fn close_launcher(&mut self)->DesktopAction {
-        if self.launcher_open {self.launcher_open=false;self.launcher_query_len=0;DesktopAction::Redraw}else{DesktopAction::None}
+        if self.launcher_open {self.launcher_open=false;self.launcher_query_len=0;self.launcher_selection=0;DesktopAction::Redraw}else{DesktopAction::None}
     }
     pub fn toggle_layout(&mut self)->DesktopAction {
         if self.layout==LayoutMode::Tiling {
@@ -1122,6 +1140,37 @@ mod tests {
         assert!(!d.launcher_open());
         assert_eq!(d.windows()[0].app,App::Browser);
     }
+    #[test] fn launcher_keyboard_selection_wraps_and_activates() {
+        let mut d=Desktop::new(1280,800);
+        d.key(b'l');
+        assert_eq!(d.launcher_selection(),0);
+        assert_eq!(d.launcher_move_selection(1),DesktopAction::Redraw);
+        assert_eq!(d.launcher_selection(),1);
+        assert_eq!(d.launcher_move_selection(-1),DesktopAction::Redraw);
+        assert_eq!(d.launcher_selection(),0);
+        assert_eq!(d.launcher_move_selection(-1),DesktopAction::Redraw);
+        assert_eq!(d.launcher_selection(),4);
+        assert_eq!(d.launcher_activate(),DesktopAction::Launch(App::Monitor));
+        assert!(!d.launcher_open());
+    }
+
+    #[test] fn launcher_selection_resets_when_search_changes() {
+        let mut d=Desktop::new(1280,800);
+        d.key(b'l');
+        d.launcher_move_selection(3);
+        d.launcher_key(b'f');
+        assert_eq!(d.launcher_selection(),0);
+        assert_eq!(d.launcher_activate(),DesktopAction::Launch(App::Files));
+    }
+
+    #[test] fn launcher_empty_search_result_cannot_be_activated() {
+        let mut d=Desktop::new(1280,800);
+        d.key(b'l');
+        d.launcher_key(b'z');
+        assert_eq!(d.launcher_activate(),DesktopAction::None);
+        assert!(d.launcher_open());
+    }
+
     #[test] fn launcher_search_supports_backspace() {
         let mut d=Desktop::new(1280,800);d.key(b'l');
         d.launcher_key(b'f');d.launcher_key(b'x');d.launcher_key(8);
