@@ -1271,10 +1271,11 @@ fn desktop_render_all(state:&desktop::Desktop) {
         for row in 0..6u64 {
             let yy=my+38+row*34;
             let hot=state.hovered()==Some(desktop::HoverTarget::ContextMenuItem(row as u8));
+            let selected=state.context_menu_selection()==row as u8;
             display_fill_round_rect(a,p,w,h,mx+8,yy,192,30,7,
-                if hot{palette.accent_surface}else{palette.surface_alt});
+                if hot||selected{palette.accent_surface}else{palette.surface_alt});
             display_draw_text(a,p,w,h,mx+18,yy+11,labels[row as usize],
-                if hot{palette.accent}else{palette.text});
+                if hot||selected{palette.accent}else{palette.text});
         }
     }
     present_framebuffer();
