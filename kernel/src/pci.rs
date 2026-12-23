@@ -35,6 +35,16 @@ pub unsafe fn read_config_u32(bus:u8,slot:u8,function:u8,offset:u8)->u32{
  }
 
 }
+/// Write an aligned PCI configuration dword.
+///
+/// # Safety
+/// Requires exclusive ownership of PCI config mechanism-1 ports 0xCF8/0xCFC.
+pub unsafe fn write_config_u32(bus:u8,slot:u8,function:u8,offset:u8,value:u32){
+ unsafe{
+  super::outl(0xcf8,config_address(bus,slot,function,offset));
+  super::outl(0xcfc,value);
+ }
+}
 /// Enumerate all functions visible through legacy PCI configuration space.
 pub fn enumerate(mut visitor:impl FnMut(PciDevice)){
  for bus in 0u16..=255{
