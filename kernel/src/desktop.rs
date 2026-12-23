@@ -291,9 +291,7 @@ impl Desktop {
             let query=self.launcher_query();
             if self.launcher_query_len==0
                 || ascii_contains(app.title(),query)
-                || (self.launcher_query_len>=3
-                    && (ascii_contains(app.description(),query)
-                        || ascii_contains(aliases,query))) {
+                || (self.launcher_query_len>=3 && ascii_contains(aliases,query)) {
                 apps[count]=app;count+=1;
             }
         }
@@ -1296,7 +1294,7 @@ mod tests {
         assert_eq!(action,DesktopAction::Launch(App::Settings));
         assert_eq!(d.windows()[0].app,App::Settings);
     }
-    #[test] fn launcher_search_matches_application_aliases_and_descriptions() {
+    #[test] fn launcher_search_matches_application_aliases() {
         let mut d=Desktop::new(1280,800);
         assert_eq!(d.key(b'l'),DesktopAction::Redraw);
         for byte in b"file manager" { d.launcher_key(*byte); }
