@@ -1778,6 +1778,9 @@ fn terminal_loop() -> ! {
                         let action=desktop_state.move_focused_to_workspace(key.code-0x02);
                         if action!=desktop::DesktopAction::None {cursor_hide();desktop_render_all(&desktop_state);cursor_draw();}
                     }
+                } else if key.super_key && key.shift && key.extended && (key.code==0x49 || key.code==0x51) {
+                    let action=desktop_state.move_focused_to_adjacent_workspace(if key.code==0x49 {-1}else{1});
+                    if action!=desktop::DesktopAction::None {cursor_hide();desktop_render_all(&desktop_state);cursor_draw();}
                 } else if key.super_key && key.extended && (key.code==0x49 || key.code==0x51) {
                     let action=desktop_state.cycle_workspace(if key.code==0x49 {-1}else{1});
                     if action!=desktop::DesktopAction::None {cursor_hide();desktop_render_all(&desktop_state);cursor_draw();}
