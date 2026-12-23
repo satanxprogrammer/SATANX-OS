@@ -662,12 +662,15 @@ impl Desktop {
             if let Some(i)=self.focused {
                 let (sw,sh)=self.screen;let r=self.windows[i].bounds;
                 if r.x<=18 {
+                    self.windows[i].restore_bounds=r;
                     self.windows[i].bounds=Rect{x:8,y:46,width:(sw/2).saturating_sub(12),height:sh.saturating_sub(116)};
                     self.windows[i].maximized=true;
                 } else if r.x+r.width>=sw.saturating_sub(18) {
+                    self.windows[i].restore_bounds=r;
                     self.windows[i].bounds=Rect{x:sw/2+4,y:46,width:sw.saturating_sub(sw/2+12),height:sh.saturating_sub(116)};
                     self.windows[i].maximized=true;
                 } else if r.y<=40 {
+                    self.windows[i].restore_bounds=r;
                     self.windows[i].bounds=Rect{x:8,y:46,width:sw.saturating_sub(16),height:sh.saturating_sub(116)};
                     self.windows[i].maximized=true;
                 }
