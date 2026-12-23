@@ -19,6 +19,143 @@ const TIMEOUT: u32 = 2_000_000;
 #[derive(Clone, Copy)]
 struct DmaPage { physical: u64, virtual_address: *mut u8 }
 
+/// Uniform sector interface used by partitioning and filesystems.
+/// Implementations must reject LBAs outside their device capacity.
+pub trait BlockDevice {
+    fn block_size(&self) -> u32 { SECTOR_SIZE as u32 }
+    fn block_count(&self) -> u64;
+    fn read_block(&mut self, lba: u64, output: &mut [u8; SECTOR_SIZE]) -> Result<(), &'static str>;
+    fn write_block(&mut self, lba: u64, input: &[u8; SECTOR_SIZE]) -> Result<(), &'static str>;
+    fn flush(&mut self) -> Result<(), &'static str>;
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct GptPartition {
+    pub type_guid: [u8; 16],
+    pub unique_guid: [u8; 16],
+    pub first_lba: u64,
+    pub last_lba: u64,
+    pub attributes: u64,
+}
+impl GptPartition {
+    pub const EMPTY: Self = Self { type_guid: [0;16], unique_guid: [0;16], first_lba: 0, last_lba: 0, attributes: 0 };
+    pub fn is_used(&self) -> bool { self.type_guid != [0;16] }
+    pub fn sector_count(&self) -> u64 { self.last_lba.saturating_sub(self.first_lba).saturating_add(1) }
+}
+
+pub const GPT_MAX_PARTITIONS: usize = 128;
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct GptPartitionTable {
+    pub disk_guid: [u8; 16],
+    pub backup_lba: u64,
+    pub first_usable_lba: u64,
+    pub last_usable_lba: u64,
+    pub partitions: [GptPartition; GPT_MAX_PARTITIONS],
+    pub partition_count: usize,
+}
+impl GptPartitionTable {
+    pub const EMPTY: Self = Self { disk_guid: [0;16], backup_lba: 0, first_usable_lba: 0, last_usable_lba: 0, partitions: [GptPartition::EMPTY; GPT_MAX_PARTITIONS], partition_count: 0 };
+    pub fn get(&self, index: usize) -> Option<&GptPartition> {
+        if index < self.partition_count { Some(&self.partitions[index]) } else { None }
+    }
+}
+
+/// Read and validate the primary GPT, including both GPT CRC-32 checks.
+/// This deliberately supports the standard 128-byte GPT entry format and
+/// caps parsing at 128 entries until a heap-backed partition catalogue exists.
+pub fn read_gpt<D: BlockDevice>(device: &mut D) -> Result<GptPartitionTable, &'static str> {
+    if device.block_size() != SECTOR_SIZE as u32 { return Err("GPT requires 512-byte logical blocks"); }
+    if device.block_count() < 2 { return Err("disk is too small for GPT"); }
+    let mut header = [0u8; SECTOR_SIZE];
+    device.read_block(1, &mut header)?;
+    if &header[0..8] != b"EFI PART" { return Err("primary GPT signature is missing"); }
+    let header_size = le_u32(&header, 12) as usize;
+    if !(92..=SECTOR_SIZE).contains(&header_size) { return Err("invalid GPT header size"); }
+    let stored_header_crc = le_u32(&header, 16);
+    let mut header_for_crc = header;
+    header_for_crc[16..20].fill(0);
+    if crc32(&header_for_crc[..header_size]) != stored_header_crc { return Err("GPT header CRC mismatch"); }
+
+    let current_lba = le_u64(&header, 24);
+    let backup_lba = le_u64(&header, 32);
+    let first_usable_lba = le_u64(&header, 40);
+    let last_usable_lba = le_u64(&header, 48);
+    let entries_lba = le_u64(&header, 72);
+    let entry_count = le_u32(&header, 80) as usize;
+    let entry_size = le_u32(&header, 84) as usize;
+    let entries_crc = le_u32(&header, 88);
+    if current_lba != 1 || backup_lba >= device.block_count() || backup_lba == 1 {
+        return Err("invalid GPT header LBA fields");
+    }
+    if first_usable_lba > last_usable_lba || last_usable_lba >= device.block_count() {
+        return Err("invalid GPT usable-LBA range");
+    }
+    if entry_count == 0 || entry_size != 128 || entry_count > GPT_MAX_PARTITIONS {
+        return Err("unsupported GPT partition-entry geometry");
+    }
+    let entry_bytes = entry_count.checked_mul(entry_size).ok_or("GPT entry array size overflow")?;
+    let entry_sectors = entry_bytes.div_ceil(SECTOR_SIZE);
+    if entries_lba < 2 || entries_lba.checked_add(entry_sectors as u64).is_none_or(|end| end > device.block_count()) {
+        return Err("GPT entry array is outside disk bounds");
+    }
+
+    let mut table = GptPartitionTable::EMPTY;
+    table.disk_guid.copy_from_slice(&header[56..72]);
+    table.backup_lba = backup_lba;
+    table.first_usable_lba = first_usable_lba;
+    table.last_usable_lba = last_usable_lba;
+
+    let mut crc = Crc32::new();
+    let mut sector = [0u8; SECTOR_SIZE];
+    let mut bytes_remaining = entry_bytes;
+    let mut entry_index = 0usize;
+    while bytes_remaining > 0 {
+        device.read_block(entries_lba + (entry_index * entry_size / SECTOR_SIZE) as u64, &mut sector)?;
+        let sector_bytes = bytes_remaining.min(SECTOR_SIZE);
+        crc.update(&sector[..sector_bytes]);
+        for slot in 0..(sector_bytes / entry_size) {
+            let offset = slot * entry_size;
+            let entry = &sector[offset..offset + entry_size];
+            let mut partition = GptPartition::EMPTY;
+            partition.type_guid.copy_from_slice(&entry[0..16]);
+            if partition.type_guid != [0;16] {
+                partition.unique_guid.copy_from_slice(&entry[16..32]);
+                partition.first_lba = le_u64(entry, 32);
+                partition.last_lba = le_u64(entry, 40);
+                partition.attributes = le_u64(entry, 48);
+                if partition.first_lba < first_usable_lba || partition.last_lba > last_usable_lba || partition.first_lba > partition.last_lba {
+                    return Err("GPT partition extent is outside usable disk range");
+                }
+                table.partitions[entry_index + slot] = partition;
+            }
+        }
+        entry_index += sector_bytes / entry_size;
+        bytes_remaining -= sector_bytes;
+    }
+    if crc.finish() != entries_crc { return Err("GPT partition-array CRC mismatch"); }
+    table.partition_count = entry_count;
+    Ok(table)
+}
+
+fn le_u32(bytes: &[u8], offset: usize) -> u32 {
+    u32::from_le_bytes([bytes[offset], bytes[offset+1], bytes[offset+2], bytes[offset+3]])
+}
+fn le_u64(bytes: &[u8], offset: usize) -> u64 {
+    u64::from_le_bytes([bytes[offset], bytes[offset+1], bytes[offset+2], bytes[offset+3], bytes[offset+4], bytes[offset+5], bytes[offset+6], bytes[offset+7]])
+}
+struct Crc32(u32);
+impl Crc32 {
+    const fn new() -> Self { Self(0xffff_ffff) }
+    fn update(&mut self, bytes: &[u8]) {
+        for byte in bytes {
+            self.0 ^= *byte as u32;
+            for _ in 0..8 { self.0 = if self.0 & 1 != 0 { (self.0 >> 1) ^ 0xedb8_8320 } else { self.0 >> 1 }; }
+        }
+    }
+    fn finish(self) -> u32 { !self.0 }
+}
+fn crc32(bytes: &[u8]) -> u32 { let mut crc = Crc32::new(); crc.update(bytes); crc.finish() }
+
 pub struct AhciDisk {
     port: *mut u8,
     command_list: DmaPage,
@@ -205,6 +342,20 @@ impl AhciDisk {
     }
 }
 
+
+impl BlockDevice for AhciDisk {
+    fn block_count(&self) -> u64 { self.sector_count() }
+    fn read_block(&mut self, lba: u64, output: &mut [u8; SECTOR_SIZE]) -> Result<(), &'static str> {
+        unsafe { self.read_sector(lba, output) }
+    }
+    fn write_block(&mut self, lba: u64, input: &[u8; SECTOR_SIZE]) -> Result<(), &'static str> {
+        unsafe { self.write_sector(lba, input) }
+    }
+    fn flush(&mut self) -> Result<(), &'static str> {
+        unsafe { self.issue(ATA_FLUSH_CACHE, 0, false, false) }
+    }
+}
+
 fn alloc_dma_page(allocator: &mut FrameAllocator, hhdm: u64) -> Result<DmaPage, &'static str> {
     let physical = allocator.allocate_frame().ok_or("out of physical frames for AHCI DMA")?;
     let virtual_address = match hhdm.checked_add(physical) {
@@ -233,6 +384,16 @@ unsafe fn wait_clear(base: *mut u8, offset: usize, mask: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn crc32_matches_gpt_ieee_vector() {
+        assert_eq!(crc32(b"123456789"), 0xcbf4_3926);
+    }
+    #[test]
+    fn gpt_partition_extent_reports_inclusive_sector_count() {
+        let p = GptPartition { type_guid: [1;16], unique_guid: [2;16], first_lba: 40, last_lba: 99, attributes: 0 };
+        assert_eq!(p.sector_count(), 60);
+        assert!(p.is_used());
+    }
     #[test]
     fn sector_capacity_is_lba28_bounded() {
         assert_eq!((1u64 << 28).min(1 << 28), 1u64 << 28);
