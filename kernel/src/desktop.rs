@@ -655,9 +655,10 @@ impl Desktop {
         if let Some(i)=self.dragging {
             let (sw,sh)=self.screen; let w=&mut self.windows[i];
             let nx=x.saturating_sub(self.drag_offset.0).min(sw.saturating_sub(w.bounds.width));
-            // Allow titlebars to reach the top strip so a window can be
-            // dropped onto a workspace chip with the mouse.
-            let ny=y.saturating_sub(self.drag_offset.1).min(sh.saturating_sub(w.bounds.height).saturating_sub(48));
+            // Keep the window below the top bar. Workspace drops use the
+            // independently tracked pointer position, not the window bounds.
+            let max_y=sh.saturating_sub(w.bounds.height).saturating_sub(48).max(38);
+            let ny=y.saturating_sub(self.drag_offset.1).clamp(38,max_y);
             w.bounds.x=nx;w.bounds.y=ny;return DesktopAction::Redraw;
         }
         let target=self.hit_test(x,y);
