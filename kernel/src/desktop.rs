@@ -317,8 +317,7 @@ impl Desktop {
         if let Some(old)=self.focused { self.windows[old].focused=false; }
         self.focused=Some(index);
         self.windows[index].focused=true;
-        // Move focused window to the end: draw order is back-to-front.
-        if index+1<self.count {
+        // Move focused window to the end: draw order is back-to-front.        if index+1<self.count {
             let win=self.windows[index];
             for i in index..self.count-1 { self.windows[i]=self.windows[i+1]; }
             self.windows[self.count-1]=win;
@@ -610,6 +609,10 @@ impl Desktop {
                     let nx=x.saturating_sub(offset_x).min(sw.saturating_sub(current.width));
                     let ny=y.saturating_sub(offset_y).clamp(38,sh.saturating_sub(current.height).saturating_sub(48));
                     self.windows[i].bounds.x=nx;self.windows[i].bounds.y=ny;
+                    // If this drag began maximized, preserve the restored
+                    // and repositioned geometry when a later edge snap is
+                    // undone. Ordinary drags keep the pre-drag geometry.
+                    self.windows[i].restore_bounds=self.windows[i].bounds;
                     self.dragging=Some(i);
                     self.drag_offset=(x-nx,y-ny);
                 } else {
@@ -637,8 +640,7 @@ impl Desktop {
         if let Some(i)=self.resizing {
             let (sw,sh)=self.screen;
             let (sx,sy,start_w,start_h)=self.resize_start;
-            let w=&mut self.windows[i];
-            let dx=x as i64-sx as i64;
+            let w=&mut self.windows[i];            let dx=x as i64-sx as i64;
             let dy=y as i64-sy as i64;
             let max_w=sw.saturating_sub(w.bounds.x).max(320);
             let max_h=sh.saturating_sub(w.bounds.y).saturating_sub(48).max(220);
@@ -662,11 +664,11 @@ impl Desktop {
             if let Some(i)=self.focused {
                 let (sw,sh)=self.screen;let r=self.windows[i].bounds;
                 if r.x<=18 {
-                    self.windows[i].restore_bounds=r;
+                    // Keep the geometry captured at drag start (or the
+                    // restored/repositioned geometry for a maximized drag).
                     self.windows[i].bounds=Rect{x:8,y:46,width:(sw/2).saturating_sub(12),height:sh.saturating_sub(116)};
                     self.windows[i].maximized=true;
                 } else if r.x+r.width>=sw.saturating_sub(18) {
-                    self.windows[i].restore_bounds=r;
                     self.windows[i].bounds=Rect{x:sw/2+4,y:46,width:sw.saturating_sub(sw/2+12),height:sh.saturating_sub(116)};
                     self.windows[i].maximized=true;
                 } else if r.y<=40 {
@@ -957,8 +959,7 @@ mod tests {
         assert_eq!(d.move_focused_to_workspace(3),DesktopAction::Redraw);
         assert_eq!(d.focused_index(),None);
         assert_eq!(d.windows()[0].workspace,3);
-    }
-    #[test] fn moving_window_to_current_workspace_is_a_noop() {
+    }    #[test] fn moving_window_to_current_workspace_is_a_noop() {
         let mut d=Desktop::new(1280,800);
         d.open(App::Terminal);
         assert_eq!(d.move_focused_to_workspace(0),DesktopAction::None);
