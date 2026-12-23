@@ -1297,7 +1297,7 @@ mod tests {
     }
     #[test] fn launcher_search_matches_application_aliases_and_descriptions() {
         let mut d=Desktop::new(1280,800);
-        d.open_launcher();
+        assert_eq!(d.key(b'l'),DesktopAction::Redraw);
         for byte in b"file manager" { d.launcher_key(*byte); }
         let (apps,count)=d.launcher_matches();
         assert_eq!(count,1);
