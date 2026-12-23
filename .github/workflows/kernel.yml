@@ -112,6 +112,7 @@ jobs:
         run: |
           set -euxo pipefail
           dd if=/dev/zero of=satanx-uefi.img bs=1M count=128
+          dd if=/dev/zero of=satanx-data.img bs=1M count=16
           parted -s satanx-uefi.img mklabel gpt
           parted -s satanx-uefi.img mkpart ESP fat32 1MiB 127MiB
           parted -s satanx-uefi.img set 1 esp on
@@ -210,13 +211,15 @@ jobs:
           cp "$ovmf_vars" ovmf-vars.fd
           echo "Using OVMF firmware: $ovmf_code"
           echo "Using OVMF variables: $ovmf_vars"
-          ( sleep 12; printf 'uname\r\nschedtest\r\nvmtest\r\nheaptest\r\npci\r\ndisk\r\ndiskread 0\r\ngfxdemo\r\nvmem\r\nmem\r\nhhdm\r\ntimer\r\nheap\r\nint3\r\npalloc\r\nfreetest\r\npfault\r\n'; sleep 1 ) | timeout 25s qemu-system-x86_64 \
+          ( sleep 12; printf 'uname\r\nschedtest\r\nvmtest\r\nheaptest\r\npci\r\ndisk\r\ndiskread 0\r\nsettings-test\r\ngfxdemo\r\nvmem\r\nmem\r\nhhdm\r\ntimer\r\nheap\r\nint3\r\npalloc\r\nfreetest\r\npfault\r\n'; sleep 1 ) | timeout 25s qemu-system-x86_64 \
             -machine q35 -cpu max -m 512M -smp 2 \
             -drive if=pflash,unit=0,format=raw,file="$ovmf_code",readonly=on \
             -drive if=pflash,unit=1,format=raw,file=ovmf-vars.fd \
             -device ich9-ahci,id=sata \
             -drive if=none,id=uefi_disk,format=raw,file=satanx-uefi.img \
             -device ide-hd,drive=uefi_disk,bus=sata.0,bootindex=1 \
+            -drive if=none,id=data_disk,format=raw,file=satanx-data.img \
+            -device ide-hd,drive=data_disk,bus=sata.1 \
             -boot order=c -net none \
             -debugcon file:ovmf-debug.log -global isa-debugcon.iobase=0x402 \
             -display none -serial stdio -monitor none \
@@ -242,6 +245,8 @@ jobs:
           grep -F "PCI enumeration complete: devices=" qemu-uefi-serial.log
           grep -F "Storage: AHCI SATA disk detected:" qemu-uefi-serial.log
           grep -F "Disk sector 0 read OK; first 16 bytes:" qemu-uefi-serial.log
+          grep -F "Settings storage: dedicated SATA disk detected" qemu-uefi-serial.log
+          grep -F "Desktop settings storage test: PASS (write, flush, read, checksum)" qemu-uefi-serial.log
           grep -F "Software renderer: framebuffer scene drawn (2D fallback)" qemu-uefi-serial.log
           grep -F "HHDM virtual offset: 0x" qemu-uefi-serial.log
           grep -F "Active CR3 page-table root: 0x" qemu-uefi-serial.log
@@ -258,6 +263,32 @@ jobs:
           grep -F "Exception: breakpoint (vector 3) handled" qemu-uefi-serial.log
           grep -F "FATAL: CPU exception vector=14" qemu-uefi-serial.log
           grep -F "page-fault-address=0x400000000000" qemu-uefi-serial.log
+
+      - name: Reboot and verify desktop settings persistence
+        run: |
+          set +e
+          ( sleep 12; printf 'disk\\r\\n'; sleep 1 ) | timeout 25s qemu-system-x86_64 \\
+            -machine q35 -cpu max -m 512M -smp 2 \\
+            -drive if=pflash,unit=0,format=raw,file="$ovmf_code",readonly=on \\
+            -drive if=pflash,unit=1,format=raw,file=ovmf-vars.fd \\
+            -device ich9-ahci,id=sata \\
+            -drive if=none,id=uefi_disk,format=raw,file=satanx-uefi.img \\
+            -device ide-hd,drive=uefi_disk,bus=sata.0,bootindex=1 \\
+            -drive if=none,id=data_disk,format=raw,file=satanx-data.img \\
+            -device ide-hd,drive=data_disk,bus=sata.1 \\
+            -boot order=c -net none \\
+            -debugcon file:ovmf-reboot-debug.log -global isa-debugcon.iobase=0x402 \\
+            -display none -serial stdio -monitor none \\
+            -no-reboot -no-shutdown > qemu-reboot-serial.log 2>&1
+          qemu_status=$?
+          set -e
+          if [ "$qemu_status" -ne 124 ] && [ "$qemu_status" -ne 0 ]; then
+            cat qemu-reboot-serial.log
+            exit "$qemu_status"
+          fi
+          cat qemu-reboot-serial.log
+          grep -F "Desktop settings: loaded from persistent storage" qemu-reboot-serial.log
+          grep -F "theme=Nord" qemu-reboot-serial.log || true
 
       - uses: actions/upload-artifact@v4
         if: always()
