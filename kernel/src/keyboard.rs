@@ -16,6 +16,7 @@ pub struct KeyEvent {
     pub ctrl:bool,
     pub alt:bool,
     pub super_key:bool,
+    pub shift:bool,
 }
 
 fn translate(code:u8,shift:bool,caps:bool)->Option<u8>{
@@ -63,6 +64,7 @@ pub fn poll_event()->Option<KeyEvent>{
   ctrl:CTRL.load(Ordering::Relaxed),
   alt:ALT.load(Ordering::Relaxed),
   super_key:SUPER.load(Ordering::Relaxed),
+  shift:SHIFT.load(Ordering::Relaxed),
  })
 }
 
