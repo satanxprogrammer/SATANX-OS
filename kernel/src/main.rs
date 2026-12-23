@@ -1756,10 +1756,11 @@ fn terminal_loop() -> ! {
                          _=>{}
                     }
                 } else if key.alt {
-                    let action=match (key.code,key.extended) {
-                        (0x0f,false)=>desktop_state.focus_next(),
-                        (0x3e,false)=>desktop_state.close_focused(),
-                        (0x1c,false)=>desktop_state.open(desktop::App::Terminal),
+                    let action=match (key.code,key.extended,key.shift) {
+                        (0x0f,false,true)=>desktop_state.focus_previous(),
+                        (0x0f,false,false)=>desktop_state.focus_next(),
+                        (0x3e,false,_)=>desktop_state.close_focused(),
+                        (0x1c,false,_)=>desktop_state.open(desktop::App::Terminal),
                         _=>desktop::DesktopAction::None,
                     };
                     if action!=desktop::DesktopAction::None {cursor_hide();desktop_render_all(&desktop_state);cursor_draw();}
