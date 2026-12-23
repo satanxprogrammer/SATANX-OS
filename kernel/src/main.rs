@@ -667,6 +667,43 @@ fn report_storage() {
     }
 }
 
+fn report_gpt() {
+    let disk = unsafe { (&mut *core::ptr::addr_of_mut!(STORAGE_DISK)).as_mut() };
+    let Some(disk) = disk else {
+        serial_write("GPT: no disk detected\\n");
+        return;
+    };
+    match storage::read_gpt(disk) {
+        Ok(table) => {
+            serial_write("GPT: primary table valid; partitions=");
+            let used = table.partitions.iter().filter(|p| p.is_used()).count();
+            serial_write_u64(used as u64);
+            serial_write(" usable-LBAs=");
+            serial_write_u64(table.first_usable_lba);
+            serial_write("-");
+            serial_write_u64(table.last_usable_lba);
+            serial_write("\\n");
+            for (index, partition) in table.partitions.iter().enumerate() {
+                if !partition.is_used() { continue; }
+                serial_write("  partition ");
+                serial_write_u64((index + 1) as u64);
+                serial_write(": LBA ");
+                serial_write_u64(partition.first_lba);
+                serial_write("-");
+                serial_write_u64(partition.last_lba);
+                serial_write(" sectors=");
+                serial_write_u64(partition.sector_count());
+                serial_write("\\n");
+            }
+        }
+        Err(error) => {
+            serial_write("GPT: unavailable or invalid: ");
+            serial_write(error);
+            serial_write("\\n");
+        }
+    }
+}
+
 fn read_storage_sector(lba: u64) {
     let disk = unsafe { (&mut *core::ptr::addr_of_mut!(STORAGE_DISK)).as_mut() };
     let Some(disk) = disk else { serial_write("Storage: no disk detected\n"); return; };
@@ -1551,7 +1588,7 @@ fn execute_command(line: &str, cwd: &mut [u8; 96], cwd_len: &mut usize) {
         "vmtest" => run_virtual_memory_self_test(),
         "heaptest" => run_heap_self_test(),
         "pci" => run_pci_enumeration(),
-        "disk" => report_storage(),
+        "disk" => report_storage(),\n        "gpt" => report_gpt(),
         "diskread" => match argument.parse::<u64>() { Ok(lba) => read_storage_sector(lba), Err(_) => serial_write("usage: diskread LBA\n") },
         "settings-test" => run_settings_storage_test(),
         "gfxdemo" => run_software_graphics_demo(),
