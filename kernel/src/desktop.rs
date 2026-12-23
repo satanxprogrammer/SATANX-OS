@@ -384,14 +384,14 @@ impl Desktop {
     }
     /// Cycle focus backwards through visible windows on the active workspace.
     pub fn focus_previous(&mut self)->DesktopAction {
-        let candidates:usize=(0..self.count).filter(|i|self.windows[*i].visible&&self.windows[*i].workspace==self.workspace).count();
+        let candidates=(0..self.count).filter(|i|self.windows[*i].visible&&self.windows[*i].workspace==self.workspace).count();
         if candidates<2{return DesktopAction::None;}
-        // focus_next advances the MRU/z-order cycle while raising each target.
-        // Advancing N-1 positions gives the inverse direction without breaking
-        // the compositor's back-to-front window ordering.
-        let mut action=DesktopAction::None;
-        for _ in 0..candidates-1 { action=self.focus_next(); }
-        action
+        let previous=match self.focused {
+            Some(current)=>(0..current).rev().find(|i|self.windows[*i].visible&&self.windows[*i].workspace==self.workspace)
+                .or_else(||(0..self.count).rev().find(|i|self.windows[*i].visible&&self.windows[*i].workspace==self.workspace)),
+            None=>(0..self.count).rev().find(|i|self.windows[*i].visible&&self.windows[*i].workspace==self.workspace),
+        };
+        if let Some(index)=previous {self.focus(index);DesktopAction::Redraw}else{DesktopAction::None}
     }
     pub fn close_focused(&mut self)->DesktopAction {
         let Some(i)=self.focused else{return DesktopAction::None};
