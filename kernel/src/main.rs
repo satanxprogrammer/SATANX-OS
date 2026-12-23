@@ -1243,8 +1243,8 @@ fn desktop_render_all(state:&desktop::Desktop) {
         }
     }
     if state.quick_settings_open() {
-        display_fill_round_rect(a,p,w,h,22,56,296,238,15,palette.shadow);
-        display_blend_round_rect(a,p,w,h,18,52,296,238,15,palette.surface,246);
+        display_fill_round_rect(a,p,w,h,22,56,296,276,15,palette.shadow);
+        display_blend_round_rect(a,p,w,h,18,52,296,276,15,palette.surface,246);
         display_fill_round_rect(a,p,w,h,18,52,296,38,12,palette.titlebar);
         display_fill_rect(a,p,w,h,18,78,296,12,palette.titlebar);
         display_draw_text(a,p,w,h,34,66,"QUICK SETTINGS",palette.accent);
@@ -1252,13 +1252,21 @@ fn desktop_render_all(state:&desktop::Desktop) {
             match state.theme(){desktop::ThemeId::Midnight=>"THEME / MIDNIGHT",desktop::ThemeId::Nord=>"THEME / NORD",desktop::ThemeId::Light=>"THEME / LIGHT"},
             if state.layout()==desktop::LayoutMode::Tiling{"WINDOWS / TILING"}else{"WINDOWS / FLOATING"},
             "OPEN SYSTEM SETTINGS","OPEN SYSTEM MONITOR","OPEN APP LAUNCHER",
+            "MINIMIZE ALL WINDOWS",
         ];
-        for row in 0..5u64 {
+        for row in 0..6u64 {
             let yy=94+row*38;
             let hot=state.hovered()==Some(desktop::HoverTarget::QuickSettingsItem(row as u8));
-            display_fill_round_rect(a,p,w,h,30,yy,272,32,8,if hot{palette.accent_surface}else{palette.surface_alt});
-            display_draw_text(a,p,w,h,44,yy+11,labels[row as usize],if hot{palette.accent}else{palette.text});
-            display_fill_round_rect(a,p,w,h,278,yy+12,8,8,4,if row==0{palette.accent}else if row==1{palette.muted}else{palette.border});
+            let selected=state.quick_settings_selection()==row as u8;
+            display_fill_round_rect(a,p,w,h,30,yy,272,32,8,if hot||selected{palette.accent_surface}else{palette.surface_alt});
+            display_draw_text(a,p,w,h,44,yy+11,labels[row as usize],if hot||selected{palette.accent}else{palette.text});
+            let indicator=match row {
+                0=>palette.accent,
+                1=>palette.muted,
+                5=>palette.accent,
+                _=>palette.border,
+            };
+            display_fill_round_rect(a,p,w,h,278,yy+12,8,8,4,indicator);
         }
     }
     if let Some((mx,my))=state.context_menu() {
