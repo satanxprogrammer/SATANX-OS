@@ -977,16 +977,16 @@ mod tests {
         let mut d=Desktop::new(1280,800);
         assert_eq!(d.pointer_down(80,20),DesktopAction::Redraw);
         assert!(d.quick_settings_open());
-        assert_eq!(d.pointer_move(80,60),DesktopAction::Redraw);
+        assert_eq!(d.pointer_move(80,110),DesktopAction::Redraw);
         assert_eq!(d.hovered(),Some(HoverTarget::QuickSettingsItem(0)));
-        assert_eq!(d.pointer_down(80,60),DesktopAction::Redraw);
+        assert_eq!(d.pointer_down(80,110),DesktopAction::Redraw);
         assert_eq!(d.theme(),ThemeId::Nord);
         assert!(!d.quick_settings_open());
     }
     #[test] fn quick_settings_can_launch_system_monitor() {
         let mut d=Desktop::new(1280,800);
         d.toggle_quick_settings();
-        assert_eq!(d.pointer_down(90,52+3*42+8),DesktopAction::Launch(App::Monitor));
+        assert_eq!(d.pointer_down(90,94+3*38+8),DesktopAction::Launch(App::Monitor));
         assert_eq!(d.windows()[0].app,App::Monitor);
         assert!(!d.quick_settings_open());
     }
@@ -995,8 +995,8 @@ mod tests {
         d.toggle_quick_settings();
         assert_eq!(d.quick_settings_selection(),0);
         assert_eq!(d.quick_settings_key(0x48),DesktopAction::Redraw);
-        assert_eq!(d.quick_settings_selection(),4);
-        assert_eq!(d.hovered(),Some(HoverTarget::QuickSettingsItem(4)));
+        assert_eq!(d.quick_settings_selection(),5);
+        assert_eq!(d.hovered(),Some(HoverTarget::QuickSettingsItem(5)));
         assert_eq!(d.quick_settings_key(0x50),DesktopAction::Redraw);
         assert_eq!(d.quick_settings_selection(),0);
         assert_eq!(d.quick_settings_key(0x50),DesktopAction::Redraw);
