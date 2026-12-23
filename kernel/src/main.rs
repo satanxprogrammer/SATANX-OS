@@ -44,6 +44,7 @@ static mut CURSOR_BACKGROUND: [u32; 216] = [0; 216];
 static FRAME_ALLOCATOR: sync::IrqSpinLock<memory::FrameAllocator> = sync::IrqSpinLock::new(memory::FrameAllocator::new());
 static mut HHDM_OFFSET: u64 = 0;
 static mut STORAGE_DISK: Option<storage::AhciDisk> = None;
+static mut SETTINGS_DISK: Option<storage::AhciDisk> = None;
 
 #[repr(C)]
 struct FramebufferResponse {
@@ -582,6 +583,55 @@ fn initialize_storage() {
             serial_write("\n");
         }
     }
+}
+
+fn initialize_settings_storage() {
+    let hhdm = unsafe { core::ptr::addr_of!(HHDM_OFFSET).read_volatile() };
+    let mut allocator = FRAME_ALLOCATOR.lock();
+    match unsafe { storage::AhciDisk::probe_port(&mut allocator, hhdm, Some(1)) } {
+        Ok(disk) => {
+            serial_write("Settings storage: dedicated SATA disk detected; sectors=");
+            serial_write_u64(disk.sector_count());
+            serial_write("\n");
+            unsafe { core::ptr::addr_of_mut!(SETTINGS_DISK).write(Some(disk)); }
+        }
+        Err(error) => {
+            serial_write("Settings storage: ");
+            serial_write(error);
+            serial_write("\n");
+        }
+    }
+}
+
+fn load_desktop_settings() -> Option<desktop::DesktopSettings> {
+    let disk = unsafe { (&mut *core::ptr::addr_of_mut!(SETTINGS_DISK)).as_mut() }?;
+    let mut sector = [0u8; 512];
+    match unsafe { disk.read_sector(0, &mut sector) } {
+        Ok(()) => match desktop::DesktopSettings::decode(&sector[..desktop::DesktopSettings::ENCODED_LEN]) {
+            Ok(settings) => {
+                serial_write("Desktop settings: loaded from persistent storage\n");
+                Some(settings)
+            }
+            Err(_) => {
+                serial_write("Desktop settings: no valid saved configuration; using defaults\n");
+                None
+            }
+        },
+        Err(error) => {
+            serial_write("Desktop settings: read failed: ");
+            serial_write(error);
+            serial_write("\n");
+            None
+        }
+    }
+}
+
+fn save_desktop_settings(settings: desktop::DesktopSettings) -> Result<(), &'static str> {
+    let disk = unsafe { (&mut *core::ptr::addr_of_mut!(SETTINGS_DISK)).as_mut() }
+        .ok_or("dedicated settings disk is unavailable")?;
+    let mut sector = [0u8; 512];
+    sector[..desktop::DesktopSettings::ENCODED_LEN].copy_from_slice(&settings.encode());
+    unsafe { disk.write_sector(0, &sector) }
 }
 
 fn report_storage() {
@@ -1734,6 +1784,11 @@ fn terminal_loop() -> ! {
         unsafe { read_volatile(core::ptr::addr_of!(DISPLAY_WIDTH)) },
         unsafe { read_volatile(core::ptr::addr_of!(DISPLAY_HEIGHT)) },
     );
+    let mut last_saved_settings = desktop::DesktopSettings::defaults();
+    if let Some(settings) = load_desktop_settings() {
+        let _ = desktop_state.apply_settings(settings);
+        last_saved_settings = settings;
+    }
     let mut last_clock_second=timer::ticks()/timer::TICK_HZ;
     serial_write("\nSATANX-OS terminal 0.1.0\nType 'help' for commands.\n");
     serial_write("satanx> ");
@@ -1945,6 +2000,14 @@ fn terminal_loop() -> ! {
         } else {
             core::hint::spin_loop();
         }
+        let current_settings = desktop_state.settings();
+        if current_settings != last_saved_settings {
+            match save_desktop_settings(current_settings) {
+                Ok(()) => serial_write("Desktop settings: saved to disk\n"),
+                Err(_) => serial_write("Desktop settings: change is active but could not be saved\n"),
+            }
+            last_saved_settings = current_settings;
+        }
     }
 }
 
@@ -1958,6 +2021,7 @@ pub extern "C" fn _start() -> ! {
     initialize_hhdm();
     initialize_physical_allocator();
     initialize_storage();
+    initialize_settings_storage();
     initialize_framebuffer_splash();
     initialize_backbuffer();
     initialize_font();
