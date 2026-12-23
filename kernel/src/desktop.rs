@@ -385,13 +385,12 @@ impl Desktop {
     /// Cycle focus backwards through visible windows on the active workspace.
     pub fn focus_previous(&mut self)->DesktopAction {
         let candidates=(0..self.count).filter(|i|self.windows[*i].visible&&self.windows[*i].workspace==self.workspace).count();
-        if candidates<2{return DesktopAction::None;}
-        let previous=match self.focused {
-            Some(current)=>(0..current).rev().find(|i|self.windows[*i].visible&&self.windows[*i].workspace==self.workspace)
-                .or_else(||(0..self.count).rev().find(|i|self.windows[*i].visible&&self.windows[*i].workspace==self.workspace)),
-            None=>(0..self.count).rev().find(|i|self.windows[*i].visible&&self.windows[*i].workspace==self.workspace),
-        };
-        if let Some(index)=previous {self.focus(index);DesktopAction::Redraw}else{DesktopAction::None}
+        if candidates<2||self.focused.is_none(){return DesktopAction::None;}
+        // focus() raises the selected window to the end of the draw order.
+        // Walk forward N-1 times to move one position backwards in the
+        // stable cycling order despite that z-order mutation.
+        for _ in 0..candidates-1 { self.focus_next(); }
+        DesktopAction::Redraw
     }
     pub fn close_focused(&mut self)->DesktopAction {
         let Some(i)=self.focused else{return DesktopAction::None};
@@ -599,6 +598,7 @@ impl Desktop {
                 }
                 if !win.maximized {
                     let old=win.bounds;
+                    self.windows[i].restore_bounds=old;
                     if self.layout==LayoutMode::Tiling { self.toggle_layout(); }
                     let current=self.windows[i].bounds;
                     let offset_x=x.saturating_sub(old.x).min(current.width.saturating_sub(40));
@@ -646,15 +646,12 @@ impl Desktop {
             if let Some(i)=self.focused {
                 let (sw,sh)=self.screen;let r=self.windows[i].bounds;
                 if r.x<=18 {
-                    self.windows[i].restore_bounds=r;
                     self.windows[i].bounds=Rect{x:8,y:46,width:(sw/2).saturating_sub(12),height:sh.saturating_sub(116)};
                     self.windows[i].maximized=true;
                 } else if r.x+r.width>=sw.saturating_sub(18) {
-                    self.windows[i].restore_bounds=r;
                     self.windows[i].bounds=Rect{x:sw/2+4,y:46,width:sw.saturating_sub(sw/2+12),height:sh.saturating_sub(116)};
                     self.windows[i].maximized=true;
                 } else if r.y<=40 {
-                    self.windows[i].restore_bounds=r;
                     self.windows[i].bounds=Rect{x:8,y:46,width:sw.saturating_sub(16),height:sh.saturating_sub(116)};
                     self.windows[i].maximized=true;
                 }
@@ -849,7 +846,7 @@ mod tests {
         d.open(App::Terminal);
         let original=d.windows()[0].bounds;
         assert_eq!(d.pointer_down(original.x+140,original.y+16),DesktopAction::Redraw);
-        let target_x=1280u64.saturating_sub(original.width).saturating_add(10);
+        let target_x=1270u64;
         assert_eq!(d.pointer_move(target_x,original.y+16),DesktopAction::Redraw);
         assert_eq!(d.pointer_up(),DesktopAction::Redraw);
         assert!(d.windows()[0].maximized);
