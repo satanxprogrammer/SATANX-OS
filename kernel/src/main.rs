@@ -1715,7 +1715,18 @@ fn terminal_loop() -> ! {
         let mut input=serial_read_byte();
         if input.is_none() {
             if let Some(key)=keyboard::poll_event() {
-                if desktop_state.launcher_open() {
+                if desktop_state.context_menu().is_some() {
+                    let action=if !key.extended && (key.code==0x01 || key.code==0x1c) {
+                        desktop_state.context_menu_key(key.code)
+                    } else if key.extended && (key.code==0x48 || key.code==0x50) {
+                        desktop_state.context_menu_key(key.code)
+                    } else {
+                        desktop::DesktopAction::None
+                    };
+                    if action!=desktop::DesktopAction::None {
+                        cursor_hide();desktop_render_all(&desktop_state);cursor_draw();
+                    }
+                } else if desktop_state.launcher_open() {
                     if key.super_key && key.code==0x39 {
                         let _=desktop_state.close_launcher();
                         cursor_hide();desktop_render_all(&desktop_state);cursor_draw();
