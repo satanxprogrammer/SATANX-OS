@@ -644,10 +644,10 @@ fn run_settings_storage_test() {
     let expected = desktop::DesktopSettings { theme: desktop::ThemeId::Nord, layout: desktop::LayoutMode::Floating };
     match save_desktop_settings(expected) {
         Ok(()) => match load_desktop_settings() {
-            Some(actual) if actual == expected => serial_write("Desktop settings storage test: PASS (write, flush, read, checksum)\\n"),
-            _ => serial_write("Desktop settings storage test: FAIL (read-back mismatch)\\n"),
+            Some(actual) if actual == expected => serial_write("Desktop settings storage test: PASS (write, flush, read, checksum)\n"),
+            _ => serial_write("Desktop settings storage test: FAIL (read-back mismatch)\n"),
         },
-        Err(error) => { serial_write("Desktop settings storage test: FAIL ("); serial_write(error); serial_write(")\\n"); }
+        Err(error) => { serial_write("Desktop settings storage test: FAIL ("); serial_write(error); serial_write(")\n"); }
     }
 }
 
@@ -1436,7 +1436,7 @@ fn desktop_mouse_click(x:u64,y:u64,w:u64,h:u64,panel:&mut u8) {
 fn desktop_loop() -> ! {
     let mut page = 0u8;
     desktop_render();
-    serial_write("\\nSATANX-OS graphical shell loaded. Keyboard: T=terminal, S=settings, H=home.\\n");
+    serial_write("\nSATANX-OS graphical shell loaded. Keyboard: T=terminal, S=settings, H=home.\n");
     loop {
         if let Some(key) = keyboard::poll_char() {
             match key.to_ascii_lowercase() {
@@ -1552,7 +1552,7 @@ fn execute_command(line: &str, cwd: &mut [u8; 96], cwd_len: &mut usize) {
         "heaptest" => run_heap_self_test(),
         "pci" => run_pci_enumeration(),
         "disk" => report_storage(),
-        "diskread" => match argument.parse::<u64>() { Ok(lba) => read_storage_sector(lba), Err(_) => serial_write("usage: diskread LBA\\n") },
+        "diskread" => match argument.parse::<u64>() { Ok(lba) => read_storage_sector(lba), Err(_) => serial_write("usage: diskread LBA\n") },
         "settings-test" => run_settings_storage_test(),
         "gfxdemo" => run_software_graphics_demo(),
         "timer" => {
