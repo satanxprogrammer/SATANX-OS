@@ -60,6 +60,38 @@ impl GptPartitionTable {
     }
 }
 
+/// A bounds-checked view of one GPT partition. All accesses are translated
+/// to absolute disk LBAs and cannot escape the selected partition.
+pub struct PartitionDevice<'a, D: BlockDevice> {
+    disk: &'a mut D,
+    start_lba: u64,
+    blocks: u64,
+}
+impl<'a, D: BlockDevice> PartitionDevice<'a, D> {
+    pub fn new(disk: &'a mut D, partition: &GptPartition) -> Result<Self, &'static str> {
+        if !partition.is_used() { return Err("cannot mount an unused GPT entry"); }
+        if partition.first_lba > partition.last_lba || partition.last_lba >= disk.block_count() {
+            return Err("partition extent is outside disk bounds");
+        }
+        Ok(Self { disk, start_lba: partition.first_lba, blocks: partition.sector_count() })
+    }
+}
+impl<D: BlockDevice> BlockDevice for PartitionDevice<'_, D> {
+    fn block_size(&self) -> u32 { self.disk.block_size() }
+    fn block_count(&self) -> u64 { self.blocks }
+    fn read_block(&mut self, lba: u64, output: &mut [u8; SECTOR_SIZE]) -> Result<(), &'static str> {
+        if lba >= self.blocks { return Err("LBA is outside partition bounds"); }
+        let absolute = self.start_lba.checked_add(lba).ok_or("partition LBA overflow")?;
+        self.disk.read_block(absolute, output)
+    }
+    fn write_block(&mut self, lba: u64, input: &[u8; SECTOR_SIZE]) -> Result<(), &'static str> {
+        if lba >= self.blocks { return Err("LBA is outside partition bounds"); }
+        let absolute = self.start_lba.checked_add(lba).ok_or("partition LBA overflow")?;
+        self.disk.write_block(absolute, input)
+    }
+    fn flush(&mut self) -> Result<(), &'static str> { self.disk.flush() }
+}
+
 /// Read and validate the primary GPT, including both GPT CRC-32 checks.
 /// This deliberately supports the standard 128-byte GPT entry format and
 /// caps parsing at 128 entries until a heap-backed partition catalogue exists.
@@ -384,6 +416,34 @@ unsafe fn wait_clear(base: *mut u8, offset: usize, mask: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    struct MemoryDisk { blocks: [[u8; SECTOR_SIZE]; 4] }
+    impl BlockDevice for MemoryDisk {
+        fn block_count(&self) -> u64 { self.blocks.len() as u64 }
+        fn read_block(&mut self, lba: u64, out: &mut [u8; SECTOR_SIZE]) -> Result<(), &'static str> {
+            let block = self.blocks.get(lba as usize).ok_or("out of range")?;
+            out.copy_from_slice(block); Ok(())
+        }
+        fn write_block(&mut self, lba: u64, input: &[u8; SECTOR_SIZE]) -> Result<(), &'static str> {
+            let block = self.blocks.get_mut(lba as usize).ok_or("out of range")?;
+            block.copy_from_slice(input); Ok(())
+        }
+        fn flush(&mut self) -> Result<(), &'static str> { Ok(()) }
+    }
+    #[test]
+    fn partition_view_translates_and_bounds_checks_lbas() {
+        let mut disk = MemoryDisk { blocks: [[0; SECTOR_SIZE]; 4] };
+        let partition = GptPartition { type_guid: [1;16], unique_guid: [2;16], first_lba: 1, last_lba: 2, attributes: 0 };
+        {
+            let mut view = PartitionDevice::new(&mut disk, &partition).unwrap();
+            let mut data = [0u8; SECTOR_SIZE]; data[0] = 0x5a;
+            view.write_block(1, &data).unwrap();
+            let mut readback = [0u8; SECTOR_SIZE];
+            view.read_block(1, &mut readback).unwrap();
+            assert_eq!(readback[0], 0x5a);
+            assert_eq!(view.read_block(2, &mut readback), Err("LBA is outside partition bounds"));
+        }
+        assert_eq!(disk.blocks[2][0], 0x5a);
+    }
     #[test]
     fn crc32_matches_gpt_ieee_vector() {
         assert_eq!(crc32(b"123456789"), 0xcbf4_3926);
