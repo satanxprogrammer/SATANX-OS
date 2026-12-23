@@ -524,6 +524,16 @@ impl Desktop {
         self.reflow();
         DesktopAction::Redraw
     }
+    /// Cycle to the adjacent workspace, wrapping at either end.
+    pub fn cycle_workspace(&mut self,delta:i8)->DesktopAction {
+        if delta==0{return DesktopAction::None;}
+        let next=if delta<0 {
+            if self.workspace==0 {WORKSPACES-1} else {self.workspace-1}
+        } else {
+            (self.workspace+1)%WORKSPACES
+        };
+        self.switch_workspace(next)
+    }
     pub fn switch_workspace(&mut self,workspace:u8)->DesktopAction {
         if workspace>=WORKSPACES || workspace==self.workspace{return DesktopAction::None;}
         self.workspace=workspace;
@@ -837,6 +847,15 @@ mod tests {
         assert_eq!(d.context_menu_key(0x01),DesktopAction::Redraw);
         assert!(d.context_menu().is_none());
         assert!(d.windows().is_empty());
+    }
+
+    #[test] fn keyboard_workspace_cycle_wraps_in_both_directions() {
+        let mut d=Desktop::new(1280,800);
+        assert_eq!(d.cycle_workspace(-1),DesktopAction::WorkspaceChanged(3));
+        assert_eq!(d.workspace(),3);
+        assert_eq!(d.cycle_workspace(1),DesktopAction::WorkspaceChanged(0));
+        assert_eq!(d.workspace(),0);
+        assert_eq!(d.cycle_workspace(0),DesktopAction::None);
     }
 
     #[test] fn wheel_over_workspace_strip_switches_in_both_directions() {
