@@ -92,7 +92,7 @@ pub fn poll() -> Option<MouseEvent> {
         PACKET_INDEX.store(0, Ordering::Relaxed);
         let first = PACKET[0].load(Ordering::Relaxed);
         let x = PACKET[1].load(Ordering::Relaxed) as i8 as i16;
-        let y = -(PACKET[2].load(Ordering::Relaxed) as i8 as i16);
+        let dy = -(PACKET[2].load(Ordering::Relaxed) as i8 as i16);
         let wheel = if packet_len == 4 {
             let nibble = PACKET[3].load(Ordering::Relaxed) & 0x0f;
             if nibble & 0x08 != 0 { (nibble as i8) - 16 } else { nibble as i8 }
