@@ -266,8 +266,12 @@ jobs:
 
       - name: Reboot and verify desktop settings persistence
         run: |
+          set -e
+          ovmf_code="$(find /usr/share -name 'OVMF_CODE_4M.fd' -print -quit)"
+          if [ -z "$ovmf_code" ]; then ovmf_code="$(find /usr/share -name 'OVMF_CODE.fd' -print -quit)"; fi
+          test -n "$ovmf_code"
           set +e
-          ( sleep 12; printf 'disk\\r\\n'; sleep 1 ) | timeout 25s qemu-system-x86_64 \\
+          ( sleep 12; printf 'disk\r\n'; sleep 1 ) | timeout 25s qemu-system-x86_64 \
             -machine q35 -cpu max -m 512M -smp 2 \\
             -drive if=pflash,unit=0,format=raw,file="$ovmf_code",readonly=on \\
             -drive if=pflash,unit=1,format=raw,file=ovmf-vars.fd \\
@@ -288,7 +292,6 @@ jobs:
           fi
           cat qemu-reboot-serial.log
           grep -F "Desktop settings: loaded from persistent storage" qemu-reboot-serial.log
-          grep -F "theme=Nord" qemu-reboot-serial.log || true
 
       - uses: actions/upload-artifact@v4
         if: always()
