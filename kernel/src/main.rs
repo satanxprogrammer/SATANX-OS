@@ -1748,6 +1748,12 @@ fn terminal_loop() -> ! {
                             }
                         }
                     }
+                } else if (!key.extended && key.shift && key.code==0x44)
+                    || (key.extended && key.code==0x5d) {
+                    let x=unsafe{read_volatile(core::ptr::addr_of!(CURSOR_X))};
+                    let y=unsafe{read_volatile(core::ptr::addr_of!(CURSOR_Y))};
+                    let _=desktop_state.open_context_menu(x,y);
+                    cursor_hide();desktop_render_all(&desktop_state);cursor_draw();
                 } else if key.ctrl && key.alt && key.shift && !key.extended {
                     if let 0x02..=0x05 = key.code {
                         let action=desktop_state.move_focused_to_workspace(key.code-0x02);
