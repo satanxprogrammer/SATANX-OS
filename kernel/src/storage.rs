@@ -36,7 +36,7 @@ impl AhciDisk {
     /// # Safety
     /// Requires exclusive access to PCI configuration ports and initialized
     /// identity/HHDM mappings for the controller BAR and allocated DMA frames.
-    pub unsafe fn probe(allocator: &mut FrameAllocator, hhdm: u64) -> Result<Self, &'static str> {
+    pub unsafe fn probe(allocator: &mut FrameAllocator, hhdm: u64) -> Result<Self, &'static str> {\n        unsafe { Self::probe_port(allocator, hhdm, None) }\n    }\n\n    /// Probe one AHCI port; useful for keeping OS data on a dedicated disk.\n    pub unsafe fn probe_port(allocator: &mut FrameAllocator, hhdm: u64, preferred_port: Option<u8>) -> Result<Self, &'static str> {
         if hhdm == 0 { return Err("HHDM is unavailable"); }
         let mut controller = None;
         pci::enumerate(|device| {
