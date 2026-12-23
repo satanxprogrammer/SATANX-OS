@@ -281,7 +281,18 @@ impl Desktop {
     pub fn launcher_matches(&self)->([App;5],usize) {
         let mut apps=[App::Terminal;5];let mut count=0usize;
         for app in [App::Terminal,App::Files,App::Browser,App::Settings,App::Monitor] {
-            if self.launcher_query_len==0||ascii_contains(app.title(),self.launcher_query()) {
+            let aliases=match app {
+                App::Terminal=>"shell console command prompt",
+                App::Files=>"file manager explorer folders storage",
+                App::Browser=>"web internet website",
+                App::Settings=>"preferences customize configuration",
+                App::Monitor=>"performance resources telemetry system information",
+            };
+            let query=self.launcher_query();
+            if self.launcher_query_len==0
+                || ascii_contains(app.title(),query)
+                || ascii_contains(app.description(),query)
+                || ascii_contains(aliases,query) {
                 apps[count]=app;count+=1;
             }
         }
@@ -1284,6 +1295,22 @@ mod tests {
         assert_eq!(action,DesktopAction::Launch(App::Settings));
         assert_eq!(d.windows()[0].app,App::Settings);
     }
+    #[test] fn launcher_search_matches_application_aliases_and_descriptions() {
+        let mut d=Desktop::new(1280,800);
+        d.open_launcher();
+        for byte in b"file manager" { d.launcher_key(*byte); }
+        let (apps,count)=d.launcher_matches();
+        assert_eq!(count,1);
+        assert_eq!(apps[0],App::Files);
+
+        d.launcher_query_len=0;
+        d.launcher_query=[0;32];
+        for byte in b"performance" { d.launcher_key(*byte); }
+        let (apps,count)=d.launcher_matches();
+        assert_eq!(count,1);
+        assert_eq!(apps[0],App::Monitor);
+    }
+
     #[test] fn launcher_search_filters_and_launches_browser() {
         let mut d=Desktop::new(1280,800);
         d.key(b'l');
