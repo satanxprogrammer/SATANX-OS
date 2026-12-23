@@ -16,6 +16,7 @@ mod paging;
 mod scheduler;
 mod vgpu;
 mod pci;
+mod storage;
 mod keyboard;
 mod mouse;
 mod desktop;
