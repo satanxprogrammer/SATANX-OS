@@ -393,6 +393,25 @@ impl Desktop {
         for _ in 0..candidates-1 { self.focus_next(); }
         DesktopAction::Redraw
     }
+    /// Route mouse-wheel input to the desktop region beneath the pointer.
+    /// The workspace strip changes workspaces; the bottom taskbar cycles focus.
+    pub fn scroll_at(&mut self,x:u64,y:u64,wheel:i8)->DesktopAction {
+        if wheel==0{return DesktopAction::None;}
+        let (sw,sh)=self.screen;
+        if y<38 && x>=sw.saturating_sub(220) {
+            let current=self.workspace;
+            let next=if wheel>0 {
+                current.saturating_sub(1)
+            } else {
+                (current+1).min(WORKSPACES-1)
+            };
+            self.switch_workspace(next)
+        } else if y>=sh.saturating_sub(62) {
+            if wheel>0 {self.focus_previous()} else {self.focus_next()}
+        } else {
+            DesktopAction::None
+        }
+    }
     pub fn close_focused(&mut self)->DesktopAction {
         let Some(i)=self.focused else{return DesktopAction::None};
         for n in i..self.count-1 { self.windows[n]=self.windows[n+1]; }
@@ -718,6 +737,35 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test] fn wheel_over_workspace_strip_switches_in_both_directions() {
+        let mut d=Desktop::new(1280,800);
+        let x=1280-220+24;
+        assert_eq!(d.scroll_at(x,20,-1),DesktopAction::WorkspaceChanged(1));
+        assert_eq!(d.workspace(),1);
+        assert_eq!(d.scroll_at(x,20,1),DesktopAction::WorkspaceChanged(0));
+        assert_eq!(d.workspace(),0);
+        assert_eq!(d.scroll_at(x,20,1),DesktopAction::None);
+    }
+
+    #[test] fn wheel_over_taskbar_cycles_visible_window_focus() {
+        let mut d=Desktop::new(1280,800);
+        d.open(App::Terminal);
+        d.open(App::Files);
+        assert_eq!(d.windows()[d.focused_index().unwrap()].app,App::Files);
+        assert_eq!(d.scroll_at(640,780,1),DesktopAction::Redraw);
+        assert_eq!(d.windows()[d.focused_index().unwrap()].app,App::Terminal);
+        assert_eq!(d.scroll_at(640,780,-1),DesktopAction::Redraw);
+        assert_eq!(d.windows()[d.focused_index().unwrap()].app,App::Files);
+    }
+
+    #[test] fn wheel_elsewhere_does_not_change_desktop_state() {
+        let mut d=Desktop::new(1280,800);
+        d.open(App::Terminal);
+        assert_eq!(d.scroll_at(640,400,1),DesktopAction::None);
+        assert_eq!(d.workspace(),0);
+        assert_eq!(d.focused_index(),Some(0));
+    }
 
     #[test] fn dragging_window_to_workspace_chip_moves_and_switches_workspace() {
         let mut d=Desktop::new(1280,800);
