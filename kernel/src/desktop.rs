@@ -453,6 +453,23 @@ impl Desktop {
         }
         DesktopAction::None
     }
+    /// Snap the focused window to the left or right half of the usable desktop.
+    pub fn snap_focused(&mut self,right:bool)->DesktopAction {
+        let Some(i)=self.focused else{return DesktopAction::None};
+        let (sw,sh)=self.screen;
+        if sw<64||sh<120{return DesktopAction::None;}
+        self.layout=LayoutMode::Floating;
+        let win=&mut self.windows[i];
+        if !win.maximized {win.restore_bounds=win.bounds;}
+        let half=sw/2;
+        win.bounds=if right {
+            Rect{x:half+4,y:46,width:sw.saturating_sub(half+12),height:sh.saturating_sub(116)}
+        } else {
+            Rect{x:8,y:46,width:half.saturating_sub(12),height:sh.saturating_sub(116)}
+        };
+        win.maximized=true;
+        DesktopAction::Redraw
+    }
     pub fn toggle_maximize(&mut self)->DesktopAction {
         let Some(i)=self.focused else{return DesktopAction::None};
         self.layout=LayoutMode::Floating;
@@ -1063,6 +1080,30 @@ mod tests {
         assert_eq!(r.width,500);
         assert_eq!(r.height,386);
     }
+    #[test] fn keyboard_snap_left_and_right_preserves_restore_geometry() {
+        let mut d=Desktop::new(1280,800);
+        d.toggle_layout();
+        d.open(App::Terminal);
+        let original=d.windows()[0].bounds;
+        assert_eq!(d.snap_focused(false),DesktopAction::Redraw);
+        let left=d.windows()[0].bounds;
+        assert_eq!(left.x,8);
+        assert_eq!(left.width,628);
+        assert!(d.windows()[0].maximized);
+        assert_eq!(d.restore_focused(),DesktopAction::Redraw);
+        assert_eq!(d.windows()[0].bounds,original);
+        assert_eq!(d.snap_focused(true),DesktopAction::Redraw);
+        let right=d.windows()[0].bounds;
+        assert_eq!(right.x,644);
+        assert_eq!(right.width,628);
+        assert_eq!(d.restore_focused(),DesktopAction::Redraw);
+        assert_eq!(d.windows()[0].bounds,original);
+    }
+    #[test] fn snapping_without_focused_window_is_noop() {
+        let mut d=Desktop::new(1280,800);
+        assert_eq!(d.snap_focused(false),DesktopAction::None);
+    }
+
     #[test] fn restore_focused_restores_maximized_window_but_ignores_normal_window() {
         let mut d=Desktop::new(1280,800);
         d.toggle_layout();
