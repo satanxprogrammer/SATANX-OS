@@ -1726,6 +1726,9 @@ fn terminal_loop() -> ! {
                         let action=desktop_state.move_focused_to_workspace(key.code-0x02);
                         if action!=desktop::DesktopAction::None {cursor_hide();desktop_render_all(&desktop_state);cursor_draw();}
                     }
+                } else if key.super_key && key.extended && (key.code==0x48 || key.code==0x50) {
+                    let action=if key.code==0x48 {desktop_state.toggle_maximize()} else {desktop_state.restore_focused()};
+                    if action!=desktop::DesktopAction::None {cursor_hide();desktop_render_all(&desktop_state);cursor_draw();}
                 } else if key.super_key && !key.extended {
                     match key.code {
                         0x02..=0x05 => {
