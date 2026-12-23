@@ -43,6 +43,7 @@ static mut CURSOR_BACKGROUND: [u32; 216] = [0; 216];
 
 static FRAME_ALLOCATOR: sync::IrqSpinLock<memory::FrameAllocator> = sync::IrqSpinLock::new(memory::FrameAllocator::new());
 static mut HHDM_OFFSET: u64 = 0;
+static mut STORAGE_DISK: Option<storage::AhciDisk> = None;
 
 #[repr(C)]
 struct FramebufferResponse {
@@ -559,6 +560,63 @@ fn initialize_hhdm() {
     serial_write("HHDM: active at virtual offset ");
     serial_write_hex(response.offset);
     serial_write("\n");
+}
+
+fn initialize_storage() {
+    let hhdm = unsafe { core::ptr::addr_of!(HHDM_OFFSET).read_volatile() };
+    let mut allocator = FRAME_ALLOCATOR.lock();
+    match unsafe { storage::AhciDisk::probe(&mut allocator, hhdm) } {
+        Ok(disk) => {
+            serial_write("Storage: AHCI SATA disk detected: ");
+            serial_write(disk.model());
+            serial_write(" sectors=");
+            serial_write_u64(disk.sector_count());
+            serial_write(" port=");
+            serial_write_u64(disk.port_number() as u64);
+            serial_write("\n");
+            unsafe { core::ptr::addr_of_mut!(STORAGE_DISK).write(Some(disk)); }
+        }
+        Err(error) => {
+            serial_write("Storage: ");
+            serial_write(error);
+            serial_write("\n");
+        }
+    }
+}
+
+fn report_storage() {
+    let disk = unsafe { (&mut *core::ptr::addr_of_mut!(STORAGE_DISK)).as_mut() };
+    match disk {
+        Some(disk) => {
+            serial_write("AHCI SATA: ");
+            serial_write(disk.model());
+            serial_write(" sectors=");
+            serial_write_u64(disk.sector_count());
+            serial_write(" capacity-MiB=");
+            serial_write_u64(disk.sector_count().saturating_mul(512) / (1024 * 1024));
+            serial_write("\n");
+        }
+        None => serial_write("Storage: no writable SATA disk is available\n"),
+    }
+}
+
+fn read_storage_sector(lba: u64) {
+    let disk = unsafe { (&mut *core::ptr::addr_of_mut!(STORAGE_DISK)).as_mut() };
+    let Some(disk) = disk else { serial_write("Storage: no disk detected\n"); return; };
+    let mut sector = [0u8; 512];
+    match unsafe { disk.read_sector(lba, &mut sector) } {
+        Ok(()) => {
+            serial_write("Disk sector ");
+            serial_write_u64(lba);
+            serial_write(" read OK; first 16 bytes:");
+            for byte in &sector[..16] {
+                serial_write(" ");
+                serial_write_hex(*byte as u64);
+            }
+            serial_write("\n");
+        }
+        Err(error) => { serial_write("Disk read failed: "); serial_write(error); serial_write("\n"); }
+    }
 }
 
 fn report_heap() {
@@ -1426,6 +1484,8 @@ fn execute_command(line: &str, cwd: &mut [u8; 96], cwd_len: &mut usize) {
         "vmtest" => run_virtual_memory_self_test(),
         "heaptest" => run_heap_self_test(),
         "pci" => run_pci_enumeration(),
+        "disk" => report_storage(),
+        "diskread" => match argument.parse::<u64>() { Ok(lba) => read_storage_sector(lba), Err(_) => serial_write("usage: diskread LBA\\n") },
         "gfxdemo" => run_software_graphics_demo(),
         "timer" => {
             serial_write("PIT ticks: ");
@@ -1897,6 +1957,7 @@ pub extern "C" fn _start() -> ! {
     interrupts::initialize();
     initialize_hhdm();
     initialize_physical_allocator();
+    initialize_storage();
     initialize_framebuffer_splash();
     initialize_backbuffer();
     initialize_font();
