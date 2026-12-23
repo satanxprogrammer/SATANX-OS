@@ -128,9 +128,10 @@ impl AhciDisk {
         let mut command = unsafe { reg_read(self.port, 0x18) };
         command &= !(1 << 0); // ST
         unsafe { reg_write(self.port, 0x18, command); }
-        if !unsafe { wait_clear(self.port, 0x18, (1 << 15) | (1 << 14)) } { return Err("AHCI command engine did not stop"); }
+        if !unsafe { wait_clear(self.port, 0x18, 1 << 15) } { return Err("AHCI command engine did not stop"); }
         command = unsafe { reg_read(self.port, 0x18) } & !(1 << 4); // FRE
         unsafe { reg_write(self.port, 0x18, command); }
+        if !unsafe { wait_clear(self.port, 0x18, 1 << 14) } { return Err("AHCI FIS engine did not stop"); }
         unsafe {
             reg_write(self.port, 0x00, self.command_list.physical as u32);
             reg_write(self.port, 0x04, (self.command_list.physical >> 32) as u32);
@@ -166,8 +167,8 @@ impl AhciDisk {
                 *fis.add(4) = lba as u8;
                 *fis.add(5) = (lba >> 8) as u8;
                 *fis.add(6) = (lba >> 16) as u8;
-                *fis.add(7) = 0x40; // LBA mode, master
-                *fis.add(8) = (lba >> 24) as u8;
+                *fis.add(7) = 0x40 | ((lba >> 24) as u8 & 0x0f); // LBA mode + LBA[27:24]
+                *fis.add(8) = 0;
                 *fis.add(12) = 1; // one sector
             }
             if command != ATA_FLUSH_CACHE {
