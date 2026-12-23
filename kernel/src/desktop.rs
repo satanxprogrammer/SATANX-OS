@@ -317,7 +317,8 @@ impl Desktop {
         if let Some(old)=self.focused { self.windows[old].focused=false; }
         self.focused=Some(index);
         self.windows[index].focused=true;
-        // Move focused window to the end: draw order is back-to-front.        if index+1<self.count {
+        // Move focused window to the end: draw order is back-to-front.
+        if index+1<self.count {
             let win=self.windows[index];
             for i in index..self.count-1 { self.windows[i]=self.windows[i+1]; }
             self.windows[self.count-1]=win;
