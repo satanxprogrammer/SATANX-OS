@@ -113,6 +113,7 @@ pub struct Desktop {
     launcher_query_len:usize,
     launcher_selection:usize,
     context_menu:Option<(u64,u64)>,
+    context_menu_selection:u8,
     quick_settings:bool,
     quick_settings_selection:u8,
 }
@@ -131,7 +132,7 @@ impl Desktop {
         Self {
             windows:[Window::EMPTY;MAX_WINDOWS],count:0,focused:None,
             workspace:0,layout:LayoutMode::Tiling,theme:ThemeId::Midnight,dragging:None,drag_offset:(0,0),pointer:(0,0),screen:(width,height),
-            cascade:0,launcher_open:false,resizing:None,resize_start:(0,0,0,0),hovered:None,launcher_query:[0;32],launcher_query_len:0,launcher_selection:0,context_menu:None,quick_settings:false,quick_settings_selection:0,
+            cascade:0,launcher_open:false,resizing:None,resize_start:(0,0,0,0),hovered:None,launcher_query:[0;32],launcher_query_len:0,launcher_selection:0,context_menu:None,context_menu_selection:0,quick_settings:false,quick_settings_selection:0,
         }
     }
     pub fn windows(&self)->&[Window] { &self.windows[..self.count] }
@@ -146,6 +147,26 @@ impl Desktop {
     pub const fn launcher_open(&self)->bool { self.launcher_open }
     pub const fn hovered(&self)->Option<HoverTarget> { self.hovered }
     pub const fn context_menu(&self)->Option<(u64,u64)> { self.context_menu }
+    pub const fn context_menu_selection(&self)->u8 { self.context_menu_selection }
+    /// Handle Escape, Up, Down and Enter while the context menu is open.
+    pub fn context_menu_key(&mut self,code:u8)->DesktopAction {
+        if self.context_menu.is_none(){return DesktopAction::None;}
+        match code {
+            0x01=>{self.context_menu=None;self.hovered=None;DesktopAction::Redraw}
+            0x48=>{self.context_menu_selection=if self.context_menu_selection==0{5}else{self.context_menu_selection-1};self.hovered=Some(HoverTarget::ContextMenuItem(self.context_menu_selection));DesktopAction::Redraw}
+            0x50=>{self.context_menu_selection=(self.context_menu_selection+1)%6;self.hovered=Some(HoverTarget::ContextMenuItem(self.context_menu_selection));DesktopAction::Redraw}
+            0x1c=>{
+                let selected=self.context_menu_selection;
+                self.context_menu=None;self.hovered=None;
+                match selected {
+                    0=>self.open(App::Terminal),1=>self.open(App::Files),2=>self.open(App::Browser),
+                    3=>self.open(App::Settings),4=>self.open(App::Monitor),5=>self.toggle_layout(),
+                    _=>DesktopAction::None,
+                }
+            }
+            _=>DesktopAction::None,
+        }
+    }
     pub const fn quick_settings_open(&self)->bool { self.quick_settings }
     pub fn toggle_quick_settings(&mut self)->DesktopAction {
         self.quick_settings=!self.quick_settings;
@@ -202,6 +223,7 @@ impl Desktop {
         self.quick_settings=false;
         self.hovered=None;
         self.context_menu=Some((x.min(sw.saturating_sub(216)),y.min(sh.saturating_sub(260))));
+        self.context_menu_selection=0;
         DesktopAction::Redraw
     }
     pub const fn focused_index(&self)->Option<usize> { self.focused }
@@ -792,6 +814,30 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test] fn context_menu_keyboard_navigation_wraps_and_highlights_selection() {
+        let mut d=Desktop::new(1280,800);
+        d.open_context_menu(400,300);
+        assert_eq!(d.context_menu_selection(),0);
+        assert_eq!(d.context_menu_key(0x48),DesktopAction::Redraw);
+        assert_eq!(d.context_menu_selection(),5);
+        assert_eq!(d.hovered(),Some(HoverTarget::ContextMenuItem(5)));
+        assert_eq!(d.context_menu_key(0x50),DesktopAction::Redraw);
+        assert_eq!(d.context_menu_selection(),0);
+    }
+
+    #[test] fn context_menu_enter_activates_selected_action_and_escape_dismisses() {
+        let mut d=Desktop::new(1280,800);
+        d.open_context_menu(400,300);
+        d.context_menu_key(0x50);
+        assert_eq!(d.context_menu_key(0x1c),DesktopAction::Launch(App::Files));
+        assert!(d.context_menu().is_none());
+        let mut d=Desktop::new(1280,800);
+        d.open_context_menu(400,300);
+        assert_eq!(d.context_menu_key(0x01),DesktopAction::Redraw);
+        assert!(d.context_menu().is_none());
+        assert!(d.windows().is_empty());
+    }
 
     #[test] fn wheel_over_workspace_strip_switches_in_both_directions() {
         let mut d=Desktop::new(1280,800);
