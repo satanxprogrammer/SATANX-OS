@@ -398,6 +398,25 @@ impl Desktop {
         self.reflow();
         DesktopAction::Redraw
     }
+    /// Move the focused window to another workspace without leaving the current one.
+    pub fn move_focused_to_workspace(&mut self,workspace:u8)->DesktopAction {
+        if workspace>=WORKSPACES{return DesktopAction::None;}
+        let Some(index)=self.focused else{return DesktopAction::None;};
+        if self.windows[index].workspace==workspace{return DesktopAction::None;}
+        self.windows[index].workspace=workspace;
+        self.windows[index].focused=false;
+        self.focused=None;
+        self.dragging=None;
+        self.resizing=None;
+        if let Some(next)=(0..self.count).rev().find(|i| {
+            self.windows[*i].visible && self.windows[*i].workspace==self.workspace
+        }) {
+            self.focused=Some(next);
+            self.windows[next].focused=true;
+        }
+        self.reflow();
+        DesktopAction::Redraw
+    }
     pub fn switch_workspace(&mut self,workspace:u8)->DesktopAction {
         if workspace>=WORKSPACES || workspace==self.workspace{return DesktopAction::None;}
         self.workspace=workspace;
@@ -812,6 +831,32 @@ mod tests {
         assert_eq!(d.windows()[0].workspace,0);
         d.open(App::Browser);d.switch_workspace(0);
         assert_eq!(d.windows()[0].app,App::Terminal);
+    }
+    #[test] fn moving_focused_window_to_another_workspace_keeps_current_workspace() {
+        let mut d=Desktop::new(1280,800);
+        d.open(App::Terminal);
+        d.open(App::Files);
+        assert_eq!(d.move_focused_to_workspace(2),DesktopAction::Redraw);
+        assert_eq!(d.workspace(),0);
+        assert_eq!(d.windows()[1].workspace,2);
+        assert_eq!(d.windows()[1].app,App::Files);
+        assert_eq!(d.focused_index(),Some(0));
+        assert!(d.windows()[0].focused);
+        assert!(!d.windows()[1].focused);
+    }
+    #[test] fn moving_last_window_leaves_workspace_without_focus() {
+        let mut d=Desktop::new(1280,800);
+        d.open(App::Terminal);
+        assert_eq!(d.move_focused_to_workspace(3),DesktopAction::Redraw);
+        assert_eq!(d.focused_index(),None);
+        assert_eq!(d.windows()[0].workspace,3);
+    }
+    #[test] fn moving_window_to_current_workspace_is_a_noop() {
+        let mut d=Desktop::new(1280,800);
+        d.open(App::Terminal);
+        assert_eq!(d.move_focused_to_workspace(0),DesktopAction::None);
+        assert_eq!(d.windows()[0].workspace,0);
+        assert_eq!(d.focused_index(),Some(0));
     }
     #[test] fn workspace_switch_clears_stale_hover_and_popovers() {
         let mut d=Desktop::new(1280,800);
