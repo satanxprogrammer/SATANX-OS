@@ -114,6 +114,7 @@ pub struct Desktop {
     launcher_selection:usize,
     context_menu:Option<(u64,u64)>,
     quick_settings:bool,
+    quick_settings_selection:u8,
 }
 fn ascii_contains(haystack:&str,needle:&str)->bool {
     if needle.is_empty(){return true;}
@@ -130,7 +131,7 @@ impl Desktop {
         Self {
             windows:[Window::EMPTY;MAX_WINDOWS],count:0,focused:None,
             workspace:0,layout:LayoutMode::Tiling,theme:ThemeId::Midnight,dragging:None,drag_offset:(0,0),pointer:(0,0),screen:(width,height),
-            cascade:0,launcher_open:false,resizing:None,resize_start:(0,0,0,0),hovered:None,launcher_query:[0;32],launcher_query_len:0,launcher_selection:0,context_menu:None,quick_settings:false,
+            cascade:0,launcher_open:false,resizing:None,resize_start:(0,0,0,0),hovered:None,launcher_query:[0;32],launcher_query_len:0,launcher_selection:0,context_menu:None,quick_settings:false,quick_settings_selection:0,
         }
     }
     pub fn windows(&self)->&[Window] { &self.windows[..self.count] }
@@ -155,6 +156,42 @@ impl Desktop {
         }
         self.hovered=None;
         DesktopAction::Redraw
+    }
+    pub const fn quick_settings_selection(&self)->u8 { self.quick_settings_selection }
+    /// Handle PS/2 set-1 Escape, Up, Down and Enter while Quick Settings is open.
+    pub fn quick_settings_key(&mut self,code:u8)->DesktopAction {
+        if !self.quick_settings { return DesktopAction::None; }
+        match code {
+            0x01 => {
+                self.quick_settings=false;
+                self.hovered=None;
+                DesktopAction::Redraw
+            }
+            0x48 => {
+                self.quick_settings_selection=if self.quick_settings_selection==0 {4} else {self.quick_settings_selection-1};
+                self.hovered=Some(HoverTarget::QuickSettingsItem(self.quick_settings_selection));
+                DesktopAction::Redraw
+            }
+            0x50 => {
+                self.quick_settings_selection=(self.quick_settings_selection+1)%5;
+                self.hovered=Some(HoverTarget::QuickSettingsItem(self.quick_settings_selection));
+                DesktopAction::Redraw
+            }
+            0x1c => {
+                let selected=self.quick_settings_selection;
+                self.quick_settings=false;
+                self.hovered=None;
+                match selected {
+                    0=>self.cycle_theme(),
+                    1=>self.toggle_layout(),
+                    2=>self.open(App::Settings),
+                    3=>self.open(App::Monitor),
+                    4=>{self.launcher_open=true;self.launcher_query_len=0;self.launcher_selection=0;DesktopAction::Redraw},
+                    _=>DesktopAction::None,
+                }
+            }
+            _=>DesktopAction::None,
+        }
     }
     pub fn open_context_menu(&mut self,x:u64,y:u64)->DesktopAction {
         let (sw,sh)=self.screen;
@@ -847,6 +884,33 @@ mod tests {
         assert_eq!(d.pointer_down(90,52+3*42+8),DesktopAction::Launch(App::Monitor));
         assert_eq!(d.windows()[0].app,App::Monitor);
         assert!(!d.quick_settings_open());
+    }
+    #[test] fn quick_settings_keyboard_navigation_wraps_and_highlights() {
+        let mut d=Desktop::new(1280,800);
+        d.toggle_quick_settings();
+        assert_eq!(d.quick_settings_selection(),0);
+        assert_eq!(d.quick_settings_key(0x48),DesktopAction::Redraw);
+        assert_eq!(d.quick_settings_selection(),4);
+        assert_eq!(d.hovered(),Some(HoverTarget::QuickSettingsItem(4)));
+        assert_eq!(d.quick_settings_key(0x50),DesktopAction::Redraw);
+        assert_eq!(d.quick_settings_selection(),0);
+        assert_eq!(d.quick_settings_key(0x50),DesktopAction::Redraw);
+        assert_eq!(d.quick_settings_selection(),1);
+    }
+    #[test] fn quick_settings_enter_activates_selected_action() {
+        let mut d=Desktop::new(1280,800);
+        d.toggle_quick_settings();
+        d.quick_settings_key(0x50);
+        assert_eq!(d.quick_settings_key(0x1c),DesktopAction::Redraw);
+        assert_eq!(d.layout(),LayoutMode::Floating);
+        assert!(!d.quick_settings_open());
+    }
+    #[test] fn quick_settings_escape_closes_without_action() {
+        let mut d=Desktop::new(1280,800);
+        d.toggle_quick_settings();
+        assert_eq!(d.quick_settings_key(0x01),DesktopAction::Redraw);
+        assert!(!d.quick_settings_open());
+        assert_eq!(d.theme(),ThemeId::Midnight);
     }
     #[test] fn right_click_context_menu_opens_and_launches_an_app() {
         let mut d=Desktop::new(1280,800);
