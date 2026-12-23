@@ -1807,6 +1807,9 @@ fn terminal_loop() -> ! {
         let _ = desktop_state.apply_settings(settings);
         last_saved_settings = settings;
     }
+    cursor_hide();
+    desktop_render_all(&desktop_state);
+    cursor_draw();
     let mut last_clock_second=timer::ticks()/timer::TICK_HZ;
     serial_write("\nSATANX-OS terminal 0.1.0\nType 'help' for commands.\n");
     serial_write("satanx> ");
