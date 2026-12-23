@@ -1692,17 +1692,7 @@ fn terminal_loop() -> ! {
             if event.wheel != 0 {
                 let x=unsafe{read_volatile(core::ptr::addr_of!(CURSOR_X))};
                 let y=unsafe{read_volatile(core::ptr::addr_of!(CURSOR_Y))};
-                let width=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_WIDTH))};
-                let height=unsafe{read_volatile(core::ptr::addr_of!(DISPLAY_HEIGHT))};
-                let action=if y<38 && x>=width.saturating_sub(220) {
-                    let current=desktop_state.workspace();
-                    let next=if event.wheel>0 {current.saturating_sub(1)} else {(current+1).min(desktop::WORKSPACES-1)};
-                    desktop_state.switch_workspace(next)
-                } else if y>=height.saturating_sub(62) {
-                    if event.wheel>0 {desktop_state.focus_previous()} else {desktop_state.focus_next()}
-                } else {
-                    desktop::DesktopAction::None
-                };
+                let action=desktop_state.scroll_at(x,y,event.wheel);
                 if action!=desktop::DesktopAction::None {
                     cursor_hide();desktop_render_all(&desktop_state);cursor_draw();
                 }
