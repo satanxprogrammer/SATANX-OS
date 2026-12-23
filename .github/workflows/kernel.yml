@@ -211,7 +211,7 @@ jobs:
           cp "$ovmf_vars" ovmf-vars.fd
           echo "Using OVMF firmware: $ovmf_code"
           echo "Using OVMF variables: $ovmf_vars"
-          ( sleep 12; printf 'uname\r\nschedtest\r\nvmtest\r\nheaptest\r\npci\r\ndisk\r\ndiskread 0\r\nsettings-test\r\ngfxdemo\r\nvmem\r\nmem\r\nhhdm\r\ntimer\r\nheap\r\nint3\r\npalloc\r\nfreetest\r\npfault\r\n'; sleep 1 ) | timeout 25s qemu-system-x86_64 \
+          ( sleep 12; printf 'uname\r\ngpt\r\nschedtest\r\nvmtest\r\nheaptest\r\npci\r\ndisk\r\ndiskread 0\r\nsettings-test\r\ngfxdemo\r\nvmem\r\nmem\r\nhhdm\r\ntimer\r\nheap\r\nint3\r\npalloc\r\nfreetest\r\npfault\r\n'; sleep 1 ) | timeout 25s qemu-system-x86_64 \
             -machine q35 -cpu max -m 512M -smp 2 \
             -drive if=pflash,unit=0,format=raw,file="$ovmf_code",readonly=on \
             -drive if=pflash,unit=1,format=raw,file=ovmf-vars.fd \
@@ -244,6 +244,7 @@ jobs:
           grep -F "SATANX-OS x86_64 freestanding-kernel" qemu-uefi-serial.log
           grep -F "PCI enumeration complete: devices=" qemu-uefi-serial.log
           grep -F "Storage: AHCI SATA disk detected:" qemu-uefi-serial.log
+          grep -F "GPT: primary table valid; partitions=1" qemu-uefi-serial.log
           grep -F "Disk sector 0 read OK; first 16 bytes:" qemu-uefi-serial.log
           grep -F "Settings storage: dedicated SATA disk detected" qemu-uefi-serial.log
           grep -F "Desktop settings storage test: PASS (write, flush, read, checksum)" qemu-uefi-serial.log
