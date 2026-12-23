@@ -291,8 +291,9 @@ impl Desktop {
             let query=self.launcher_query();
             if self.launcher_query_len==0
                 || ascii_contains(app.title(),query)
-                || ascii_contains(app.description(),query)
-                || ascii_contains(aliases,query) {
+                || (self.launcher_query_len>=3
+                    && (ascii_contains(app.description(),query)
+                        || ascii_contains(aliases,query))) {
                 apps[count]=app;count+=1;
             }
         }
