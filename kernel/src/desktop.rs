@@ -382,6 +382,17 @@ impl Desktop {
         };
         if let Some(i)=next {self.focus(i);DesktopAction::Redraw}else{DesktopAction::None}
     }
+    /// Cycle focus backwards through visible windows on the active workspace.
+    pub fn focus_previous(&mut self)->DesktopAction {
+        let candidates:usize=(0..self.count).filter(|i|self.windows[*i].visible&&self.windows[*i].workspace==self.workspace).count();
+        if candidates==0{return DesktopAction::None;}
+        let previous=match self.focused {
+            Some(i)=>(0..i).rev().find(|n|self.windows[*n].visible&&self.windows[*n].workspace==self.workspace)
+                .or_else(||(i+1..self.count).rev().find(|n|self.windows[*n].visible&&self.windows[*n].workspace==self.workspace)),
+            None=>(0..self.count).rev().find(|n|self.windows[*n].visible&&self.windows[*n].workspace==self.workspace),
+        };
+        if let Some(i)=previous {self.focus(i);DesktopAction::Redraw}else{DesktopAction::None}
+    }
     pub fn close_focused(&mut self)->DesktopAction {
         let Some(i)=self.focused else{return DesktopAction::None};
         for n in i..self.count-1 { self.windows[n]=self.windows[n+1]; }
@@ -954,6 +965,33 @@ mod tests {
         d.focus_next();
         assert_eq!(d.windows()[1].app,App::Files);
     }
+    #[test] fn reverse_focus_cycle_moves_backwards_and_wraps() {
+        let mut d=Desktop::new(1280,800);
+        d.open(App::Terminal);d.open(App::Files);d.open(App::Browser);
+        assert_eq!(d.focused_index(),Some(2));
+        assert_eq!(d.focus_previous(),DesktopAction::Redraw);
+        assert_eq!(d.windows()[d.focused_index().unwrap()].app,App::Files);
+        assert_eq!(d.focus_previous(),DesktopAction::Redraw);
+        assert_eq!(d.windows()[d.focused_index().unwrap()].app,App::Terminal);
+        assert_eq!(d.focus_previous(),DesktopAction::Redraw);
+        assert_eq!(d.windows()[d.focused_index().unwrap()].app,App::Browser);
+    }
+    #[test] fn reverse_focus_cycle_skips_minimized_and_other_workspace_windows() {
+        let mut d=Desktop::new(1280,800);
+        d.open(App::Terminal);
+        d.open(App::Files);
+        d.switch_workspace(1);
+        d.open(App::Browser);
+        d.switch_workspace(0);
+        d.minimize_focused();
+        assert_eq!(d.focus_previous(),DesktopAction::Redraw);
+        assert_eq!(d.windows()[d.focused_index().unwrap()].app,App::Terminal);
+    }
+    #[test] fn reverse_focus_cycle_without_windows_is_noop() {
+        let mut d=Desktop::new(1280,800);
+        assert_eq!(d.focus_previous(),DesktopAction::None);
+    }
+
     #[test] fn clicking_focused_dock_icon_routes_to_minimize() {
         let mut d=Desktop::new(1280,800);
         d.open(App::Terminal);
