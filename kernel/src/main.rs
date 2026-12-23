@@ -1236,7 +1236,8 @@ fn desktop_render_all(state:&desktop::Desktop) {
             let app=apps[i];
             let yy=py+92+i as u64*46;
             let hot=state.hovered()==Some(desktop::HoverTarget::LauncherItem(app));
-            display_fill_round_rect(a,p,w,h,30,yy,276,40,8,if hot{palette.accent_surface}else{palette.surface_alt});
+            let selected=i==state.launcher_selection();
+            display_fill_round_rect(a,p,w,h,30,yy,276,40,8,if hot||selected{palette.accent_surface}else{palette.surface_alt});
             desktop_draw_app_icon(a,p,w,h,40,yy+8,24,app as u8-1,palette.accent);
             display_draw_text(a,p,w,h,76,yy+13,app.title(),palette.text);
         }
@@ -1721,6 +1722,12 @@ fn terminal_loop() -> ! {
                     } else if !key.alt && !key.super_key && !key.ctrl && key.code==0x01 {
                         let _=desktop_state.close_launcher();
                         cursor_hide();desktop_render_all(&desktop_state);cursor_draw();
+                    } else if !key.alt && !key.super_key && !key.ctrl && key.extended && (key.code==0x48 || key.code==0x50) {
+                        let action=desktop_state.launcher_move_selection(if key.code==0x48 {-1}else{1});
+                        if action!=desktop::DesktopAction::None {cursor_hide();desktop_render_all(&desktop_state);cursor_draw();}
+                    } else if !key.alt && !key.super_key && !key.ctrl && !key.extended && key.code==0x1c {
+                        let action=desktop_state.launcher_activate();
+                        if action!=desktop::DesktopAction::None {cursor_hide();desktop_render_all(&desktop_state);cursor_draw();}
                     } else if !key.alt && !key.super_key && !key.ctrl {
                         if let Some(byte)=key.ascii {
                             let action=desktop_state.launcher_key(byte);
