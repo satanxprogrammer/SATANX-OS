@@ -567,7 +567,7 @@ fn initialize_storage() {
     let hhdm = unsafe { core::ptr::addr_of!(HHDM_OFFSET).read_volatile() };
     let mut allocator = FRAME_ALLOCATOR.lock();
     match unsafe { storage::AhciDisk::probe(&mut allocator, hhdm) } {
-        Ok(disk) => {
+        Ok(mut disk) => {
             serial_write("Storage: AHCI SATA disk detected: ");
             serial_write(disk.model());
             serial_write(" sectors=");
