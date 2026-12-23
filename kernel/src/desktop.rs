@@ -10,6 +10,51 @@ pub const BORDER: u64 = 1;
 pub enum LayoutMode { Tiling, Floating }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub enum ThemeId { Midnight, Nord, Light }
+
+/// Stable on-disk representation for user-selectable desktop preferences.
+/// Storage is separate: a caller must only report success after a durable write.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DesktopSettings { pub theme: ThemeId, pub layout: LayoutMode }
+impl DesktopSettings {
+    pub const ENCODED_LEN: usize = 10;
+    const MAGIC: [u8; 4] = *b"SXDS";
+    const VERSION: u8 = 1;
+    pub const fn defaults() -> Self {
+        Self { theme: ThemeId::Midnight, layout: LayoutMode::Tiling }
+    }
+    pub fn encode(self) -> [u8; Self::ENCODED_LEN] {
+        let mut bytes = [0u8; Self::ENCODED_LEN];
+        bytes[..4].copy_from_slice(&Self::MAGIC);
+        bytes[4] = Self::VERSION;
+        bytes[5] = match self.theme { ThemeId::Midnight => 0, ThemeId::Nord => 1, ThemeId::Light => 2 };
+        bytes[6] = match self.layout { LayoutMode::Tiling => 0, LayoutMode::Floating => 1 };
+        let checksum = Self::checksum(&bytes[..8]);
+        bytes[8] = checksum as u8;
+        bytes[9] = (checksum >> 8) as u8;
+        bytes
+    }
+    pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
+        if bytes.len() != Self::ENCODED_LEN { return Err("invalid settings length"); }
+        if bytes[..4] != Self::MAGIC { return Err("invalid settings signature"); }
+        if bytes[4] != Self::VERSION { return Err("unsupported settings version"); }
+        if bytes[7] != 0 { return Err("unsupported settings flags"); }
+        let expected = Self::checksum(&bytes[..8]);
+        let actual = u16::from_le_bytes([bytes[8], bytes[9]]);
+        if actual != expected { return Err("settings checksum mismatch"); }
+        let theme = match bytes[5] {
+            0 => ThemeId::Midnight, 1 => ThemeId::Nord, 2 => ThemeId::Light,
+            _ => return Err("invalid settings theme"),
+        };
+        let layout = match bytes[6] {
+            0 => LayoutMode::Tiling, 1 => LayoutMode::Floating,
+            _ => return Err("invalid settings layout"),
+        };
+        Ok(Self { theme, layout })
+    }
+    fn checksum(bytes: &[u8]) -> u16 {
+        bytes.iter().fold(0x5a3du16, |sum, byte| sum.rotate_left(3) ^ (*byte as u16).wrapping_mul(257))
+    }
+}
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub struct Palette {
     pub background:u32,pub background_alt:u32,pub topbar:u32,pub surface:u32,
@@ -139,6 +184,20 @@ impl Desktop {
     pub const fn workspace(&self)->u8 { self.workspace }
     pub const fn layout(&self)->LayoutMode { self.layout }
     pub const fn theme(&self)->ThemeId { self.theme }
+    pub const fn settings(&self) -> DesktopSettings {
+        DesktopSettings { theme: self.theme, layout: self.layout }
+    }
+    /// Apply validated preferences without disturbing open windows.
+    pub fn apply_settings(&mut self, settings: DesktopSettings) -> DesktopAction {
+        let changed = self.theme != settings.theme || self.layout != settings.layout;
+        self.theme = settings.theme;
+        if self.layout != settings.layout {
+            self.layout = settings.layout;
+            if self.layout == LayoutMode::Tiling { self.reflow(); }
+            else { self.arrange_floating(); }
+        }
+        if changed { DesktopAction::Redraw } else { DesktopAction::None }
+    }
     pub const fn palette(&self)->Palette { self.theme.palette() }
     pub fn cycle_theme(&mut self)->DesktopAction {
         self.theme=match self.theme{ThemeId::Midnight=>ThemeId::Nord,ThemeId::Nord=>ThemeId::Light,ThemeId::Light=>ThemeId::Midnight};
@@ -1562,6 +1621,37 @@ mod tests {
         d.pointer_down(100,46+100+3*54+10);
         assert_eq!(d.layout(),LayoutMode::Floating);
     }
+    #[test] fn desktop_settings_round_trip_all_theme_and_layout_values() {
+        for theme in [ThemeId::Midnight, ThemeId::Nord, ThemeId::Light] {
+            for layout in [LayoutMode::Tiling, LayoutMode::Floating] {
+                let settings = DesktopSettings { theme, layout };
+                assert_eq!(DesktopSettings::decode(&settings.encode()), Ok(settings));
+            }
+        }
+    }
+    #[test] fn desktop_settings_reject_corrupt_or_unknown_data() {
+        let valid = DesktopSettings::defaults().encode();
+        assert_eq!(DesktopSettings::decode(&valid[..9]), Err("invalid settings length"));
+        let mut bad = valid; bad[0] ^= 1;
+        assert_eq!(DesktopSettings::decode(&bad), Err("invalid settings signature"));
+        let mut bad = valid; bad[4] = 99;
+        assert_eq!(DesktopSettings::decode(&bad), Err("unsupported settings version"));
+        let mut bad = valid; bad[5] = 99;
+        let sum = DesktopSettings::checksum(&bad[..8]);
+        bad[8] = sum as u8; bad[9] = (sum >> 8) as u8;
+        assert_eq!(DesktopSettings::decode(&bad), Err("invalid settings theme"));
+        let mut bad = valid; bad[9] ^= 0xff;
+        assert_eq!(DesktopSettings::decode(&bad), Err("settings checksum mismatch"));
+    }
+    #[test] fn applying_desktop_settings_updates_theme_and_layout() {
+        let mut d = Desktop::new(1280, 800);
+        d.open(App::Terminal);
+        let settings = DesktopSettings { theme: ThemeId::Nord, layout: LayoutMode::Floating };
+        assert_eq!(d.apply_settings(settings), DesktopAction::Redraw);
+        assert_eq!(d.settings(), settings);
+        assert_eq!(d.apply_settings(settings), DesktopAction::None);
+    }
+
     #[test] fn theme_cycle_visits_all_palettes() {
         let mut d=Desktop::new(1280,800);
         assert_eq!(d.theme(),ThemeId::Midnight);
