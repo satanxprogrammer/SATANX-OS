@@ -652,7 +652,9 @@ impl Desktop {
         if let Some(i)=self.dragging {
             let (sw,sh)=self.screen; let w=&mut self.windows[i];
             let nx=x.saturating_sub(self.drag_offset.0).min(sw.saturating_sub(w.bounds.width));
-            let ny=y.saturating_sub(self.drag_offset.1).clamp(38,sh.saturating_sub(w.bounds.height).saturating_sub(48));
+            // Allow titlebars to reach the top strip so a window can be
+            // dropped onto a workspace chip with the mouse.
+            let ny=y.saturating_sub(self.drag_offset.1).min(sh.saturating_sub(w.bounds.height).saturating_sub(48));
             w.bounds.x=nx;w.bounds.y=ny;return DesktopAction::Redraw;
         }
         let target=self.hit_test(x,y);
@@ -664,6 +666,20 @@ impl Desktop {
         if dragged {
             if let Some(i)=self.focused {
                 let (sw,sh)=self.screen;let r=self.windows[i].bounds;
+                // The pointer is tracked relative to the dragged titlebar.
+                // Dropping over one of the four top-right workspace chips
+                // moves the window and follows it to the destination.
+                let pointer_x=r.x.saturating_add(self.drag_offset.0);
+                let pointer_y=r.y.saturating_add(self.drag_offset.1);
+                let workspace_left=sw.saturating_sub(220);
+                if pointer_y<38 && pointer_x>=workspace_left && pointer_x<workspace_left+192 {
+                    let target=((pointer_x-workspace_left)/48).min(3) as u8;
+                    if target!=self.workspace {
+                        let _=self.move_focused_to_workspace(target);
+                        let _=self.switch_workspace(target);
+                    }
+                    return DesktopAction::Redraw;
+                }
                 if r.x<=18 {
                     // Keep the geometry captured at drag start (or the
                     // restored/repositioned geometry for a maximized drag).
@@ -699,6 +715,20 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test] fn dragging_window_to_workspace_chip_moves_and_switches_workspace() {
+        let mut d=Desktop::new(1280,800);
+        d.open(App::Terminal);
+        let original=d.windows()[0].bounds;
+        assert_eq!(d.pointer_down(original.x+40,original.y+12),DesktopAction::Redraw);
+        let target_x=1280-220+2*48+24;
+        assert_eq!(d.pointer_move(target_x,10),DesktopAction::Redraw);
+        assert_eq!(d.pointer_up(),DesktopAction::Redraw);
+        assert_eq!(d.workspace(),2);
+        assert_eq!(d.windows()[0].workspace,2);
+        assert!(d.windows()[0].visible);
+        assert_eq!(d.focused_index(),Some(0));
+    }
 
     #[test] fn outside_click_dismisses_quick_settings_without_clicking_through() {
         let mut d=Desktop::new(1280,800);
