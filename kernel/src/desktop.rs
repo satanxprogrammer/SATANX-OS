@@ -189,12 +189,12 @@ impl Desktop {
                 DesktopAction::Redraw
             }
             0x48 => {
-                self.quick_settings_selection=if self.quick_settings_selection==0 {4} else {self.quick_settings_selection-1};
+                self.quick_settings_selection=if self.quick_settings_selection==0 {5} else {self.quick_settings_selection-1};
                 self.hovered=Some(HoverTarget::QuickSettingsItem(self.quick_settings_selection));
                 DesktopAction::Redraw
             }
             0x50 => {
-                self.quick_settings_selection=(self.quick_settings_selection+1)%5;
+                self.quick_settings_selection=(self.quick_settings_selection+1)%6;
                 self.hovered=Some(HoverTarget::QuickSettingsItem(self.quick_settings_selection));
                 DesktopAction::Redraw
             }
@@ -208,6 +208,7 @@ impl Desktop {
                     2=>self.open(App::Settings),
                     3=>self.open(App::Monitor),
                     4=>{self.launcher_open=true;self.launcher_query_len=0;self.launcher_selection=0;DesktopAction::Redraw},
+                    5=>self.minimize_all_current_workspace(),
                     _=>DesktopAction::None,
                 }
             }
@@ -346,9 +347,9 @@ impl Desktop {
     fn hit_test(&self,x:u64,y:u64)->Option<HoverTarget> {
         let (sw,sh)=self.screen;
         if self.quick_settings {
-            if x>=18&&x<310&&y>=52&&y<52+5*42 {
-                let row=((y-52)/42) as u8;
-                if row<5{return Some(HoverTarget::QuickSettingsItem(row));}
+            if x>=30&&x<302&&y>=94&&y<94+6*38 {
+                let row=((y-94)/38) as u8;
+                if row<6{return Some(HoverTarget::QuickSettingsItem(row));}
             }
             return None;
         }
@@ -445,6 +446,24 @@ impl Desktop {
             }
         }
         self.open(app)
+    }
+    /// Minimize every visible window on the active workspace.
+    /// Windows on other workspaces are left untouched and remain restorable
+    /// from their taskbar entries or dock icons.
+    pub fn minimize_all_current_workspace(&mut self)->DesktopAction {
+        let mut changed=false;
+        for win in &mut self.windows[..self.count] {
+            if win.workspace==self.workspace && win.visible {
+                win.visible=false;
+                win.focused=false;
+                changed=true;
+            }
+        }
+        if !changed{return DesktopAction::None;}
+        self.focused=None;
+        self.dragging=None;
+        self.resizing=None;
+        DesktopAction::Redraw
     }
     pub fn minimize_focused(&mut self)->DesktopAction {
         let Some(i)=self.focused else{return DesktopAction::None};
@@ -626,12 +645,13 @@ impl Desktop {
                 self.hovered=None;
                 return DesktopAction::Redraw;
             }
-            if x>=18&&x<310&&y>=52&&y<52+5*42 {
+            if x>=30&&x<302&&y>=94&&y<94+6*38 {
                 self.quick_settings=false;
                 self.hovered=None;
-                return match ((y-52)/42) as u8 {
+                return match ((y-94)/38) as u8 {
                     0=>self.cycle_theme(),1=>self.toggle_layout(),2=>self.open(App::Settings),
-                    3=>self.open(App::Monitor),4=>{self.launcher_open=true;self.launcher_query_len=0;DesktopAction::Redraw},
+                    3=>self.open(App::Monitor),4=>{self.launcher_open=true;self.launcher_query_len=0;self.launcher_selection=0;DesktopAction::Redraw},
+                    5=>self.minimize_all_current_workspace(),
                     _=>DesktopAction::Redraw,
                 };
             }
@@ -990,6 +1010,22 @@ mod tests {
         assert_eq!(d.layout(),LayoutMode::Floating);
         assert!(!d.quick_settings_open());
     }
+    #[test] fn quick_settings_minimize_all_hides_only_active_workspace_windows() {
+        let mut d=Desktop::new(1280,800);
+        d.open(App::Terminal);
+        d.open(App::Files);
+        d.switch_workspace(1);
+        d.open(App::Browser);
+        d.switch_workspace(0);
+        d.toggle_quick_settings();
+        for _ in 0..5 { d.quick_settings_key(0x50); }
+        assert_eq!(d.quick_settings_selection(),5);
+        assert_eq!(d.quick_settings_key(0x1c),DesktopAction::Redraw);
+        assert!(d.windows().iter().filter(|w|w.workspace==0).all(|w|!w.visible));
+        assert!(d.windows().iter().filter(|w|w.workspace==1).all(|w|w.visible));
+        assert_eq!(d.focused_index(),None);
+    }
+
     #[test] fn quick_settings_escape_closes_without_action() {
         let mut d=Desktop::new(1280,800);
         d.toggle_quick_settings();
