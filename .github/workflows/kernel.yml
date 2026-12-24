@@ -49,6 +49,11 @@ jobs:
           rustc --edition=2024 --test kernel/src/compositor.rs -o /tmp/satanx-compositor-tests
           /tmp/satanx-compositor-tests
 
+      - name: Test persistent SXFS filesystem
+        run: |
+          rustc --edition=2024 --test kernel/tests/sxfs.rs -o /tmp/satanx-sxfs-tests
+          /tmp/satanx-sxfs-tests
+
       - name: Build freestanding kernel
         run: cargo build --release -p satanx-kernel --target x86_64-unknown-none
 
