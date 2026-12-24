@@ -294,6 +294,8 @@ jobs:
             -device ide-hd,drive=uefi_disk,bus=sata.0,bootindex=1 \
             -drive if=none,id=data_disk,format=raw,file=satanx-data.img \
             -device ide-hd,drive=data_disk,bus=sata.1 \
+            -drive if=none,id=fs_disk,format=raw,file=satanx-fs.img \
+            -device ide-hd,drive=fs_disk,bus=sata.2 \
             -boot order=c -net none \
             -debugcon file:ovmf-reboot-debug.log -global isa-debugcon.iobase=0x402 \
             -display none -serial stdio -monitor none \
