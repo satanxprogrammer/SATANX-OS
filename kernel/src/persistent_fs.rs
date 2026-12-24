@@ -432,6 +432,25 @@ mod tests {
         fs.remove("/docs/a.txt").unwrap();
         fs.remove("/docs").unwrap();
     }
+    #[test] fn overwrite_delete_and_extent_reuse_survive_remount() {
+        let mut disk = MemDisk::new(256);
+        {
+            let mut fs = PersistentFs::format(&mut disk).unwrap();
+            fs.write_file("/one", b"first").unwrap();
+            fs.write_file("/two", b"second").unwrap();
+            fs.write_file("/one", b"replacement data").unwrap();
+            assert_eq!(fs.used_blocks(), 2);
+            fs.remove("/two").unwrap();
+            assert_eq!(fs.used_blocks(), 1);
+            fs.write_file("/three", b"third").unwrap();
+        }
+        let mut fs = PersistentFs::mount(&mut disk).unwrap();
+        let mut out = [0u8; 64];
+        let n = fs.read_file("/one", &mut out).unwrap();
+        assert_eq!(&out[..n], b"replacement data");
+        let n = fs.read_file("/three", &mut out).unwrap();
+        assert_eq!(&out[..n], b"third");
+    }
     #[test] fn refuses_unknown_nonzero_metadata_on_format() {
         let mut disk = MemDisk::new(128);
         disk.blocks[0][0] = 0xaa;
