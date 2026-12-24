@@ -122,7 +122,6 @@ impl<'a, D: FsDevice> PersistentFs<'a, D> {
             if block.iter().any(|b| *b != 0) { return Err("SXFS format refused: metadata region is not blank"); }
         }
         let bitmap = [0u8; BITMAP_BYTES];
-        let entries = [Entry::EMPTY; ENTRY_COUNT];
         let raw = [0u8; DIRECTORY_BYTES];
         let mut superblock = [0u8; SECTOR];
         superblock[..8].copy_from_slice(b"SXFS0001");
@@ -428,9 +427,11 @@ mod tests {
         fs.mkdir("/docs").unwrap();
         fs.touch("/docs/a.txt").unwrap();
         assert_eq!(fs.remove("/docs"), Err("directory is not empty"));
-        let mut names = [""; 4]; let mut count = 0;
-        fs.list("/docs", |name, dir, _| { names[count] = if dir { "DIR" } else { name }; count += 1; }).unwrap();
+        let mut count = 0;
+        let mut saw_file = false;
+        fs.list("/docs", |_, dir, _| { count += 1; saw_file |= !dir; }).unwrap();
         assert_eq!(count, 1);
+        assert!(saw_file);
         fs.remove("/docs/a.txt").unwrap();
         fs.remove("/docs").unwrap();
     }
