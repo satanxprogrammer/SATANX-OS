@@ -657,7 +657,7 @@ fn with_persistent_fs<R>(
     operation(&mut filesystem)
 }
 
-fn normalize_fs_path(path: &str, current: &str, buffer: &mut [u8; 96]) -> Result<&str, &'static str> {
+fn normalize_fs_path<'a>(path: &str, current: &str, buffer: &'a mut [u8; 96]) -> Result<&'a str, &'static str> {
     let normalized = ramfs::normalize(path, current, buffer)?;
     if normalized.len() >= 48 { return Err("SXFS paths must be shorter than 48 bytes"); }
     Ok(normalized)
