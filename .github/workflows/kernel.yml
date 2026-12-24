@@ -118,6 +118,7 @@ jobs:
           set -euxo pipefail
           dd if=/dev/zero of=satanx-uefi.img bs=1M count=128
           dd if=/dev/zero of=satanx-data.img bs=1M count=16
+          dd if=/dev/zero of=satanx-fs.img bs=1M count=16
           parted -s satanx-uefi.img mklabel gpt
           parted -s satanx-uefi.img mkpart ESP fat32 1MiB 127MiB
           parted -s satanx-uefi.img set 1 esp on
@@ -216,7 +217,7 @@ jobs:
           cp "$ovmf_vars" ovmf-vars.fd
           echo "Using OVMF firmware: $ovmf_code"
           echo "Using OVMF variables: $ovmf_vars"
-          ( sleep 12; printf 'uname\r\ngpt\r\nschedtest\r\nvmtest\r\nheaptest\r\npci\r\ndisk\r\ndiskread 0\r\nsettings-test\r\ngfxdemo\r\nvmem\r\nmem\r\nhhdm\r\ntimer\r\nheap\r\nint3\r\npalloc\r\nfreetest\r\npfault\r\n'; sleep 1 ) | timeout 25s qemu-system-x86_64 \
+          ( sleep 12; printf 'uname\r\ngpt\r\nschedtest\r\nvmtest\r\nheaptest\r\npci\r\ndisk\r\ndiskread 0\r\nsettings-test\r\nfsformat\r\nfsmkdir /home\r\nfswrite /home/persist.txt hello-from-sxfs\r\nfscat /home/persist.txt\r\nfsls /home\r\nfsinfo\r\ngfxdemo\r\nvmem\r\nmem\r\nhhdm\r\ntimer\r\nheap\r\nint3\r\npalloc\r\nfreetest\r\npfault\r\n'; sleep 1 ) | timeout 25s qemu-system-x86_64 \
             -machine q35 -cpu max -m 512M -smp 2 \
             -drive if=pflash,unit=0,format=raw,file="$ovmf_code",readonly=on \
             -drive if=pflash,unit=1,format=raw,file=ovmf-vars.fd \
@@ -225,6 +226,8 @@ jobs:
             -device ide-hd,drive=uefi_disk,bus=sata.0,bootindex=1 \
             -drive if=none,id=data_disk,format=raw,file=satanx-data.img \
             -device ide-hd,drive=data_disk,bus=sata.1 \
+            -drive if=none,id=fs_disk,format=raw,file=satanx-fs.img \
+            -device ide-hd,drive=fs_disk,bus=sata.2 \
             -boot order=c -net none \
             -debugcon file:ovmf-debug.log -global isa-debugcon.iobase=0x402 \
             -display none -serial stdio -monitor none \
@@ -254,6 +257,10 @@ jobs:
           grep -F "Disk sector 0 read OK; first 16 bytes:" qemu-uefi-serial.log
           grep -F "Settings storage: dedicated SATA disk detected" qemu-uefi-serial.log
           grep -F "Desktop settings storage test: PASS (write, flush, read, checksum)" qemu-uefi-serial.log
+          grep -F "Filesystem storage: dedicated SATA disk detected" qemu-uefi-serial.log
+          grep -F "SXFS format: PASS" qemu-uefi-serial.log
+          grep -F "hello-from-sxfs" qemu-uefi-serial.log
+          grep -F "persist.txt" qemu-uefi-serial.log
           grep -F "Software renderer: framebuffer scene drawn (2D fallback)" qemu-uefi-serial.log
           grep -F "HHDM virtual offset: 0x" qemu-uefi-serial.log
           grep -F "Active CR3 page-table root: 0x" qemu-uefi-serial.log
@@ -278,7 +285,7 @@ jobs:
           if [ -z "$ovmf_code" ]; then ovmf_code="$(find /usr/share -name 'OVMF_CODE.fd' -print -quit)"; fi
           test -n "$ovmf_code"
           set +e
-          ( sleep 12; printf 'disk\r\n'; sleep 1 ) | timeout 25s qemu-system-x86_64 \
+          ( sleep 12; printf 'disk\r\nfscat /home/persist.txt\r\n'; sleep 1 ) | timeout 25s qemu-system-x86_64 \
             -machine q35 -cpu max -m 512M -smp 2 \
             -drive if=pflash,unit=0,format=raw,file="$ovmf_code",readonly=on \
             -drive if=pflash,unit=1,format=raw,file=ovmf-vars.fd \
@@ -299,6 +306,7 @@ jobs:
           fi
           cat qemu-reboot-serial.log
           grep -F "Desktop settings: loaded from persistent storage" qemu-reboot-serial.log
+          grep -F "hello-from-sxfs" qemu-reboot-serial.log
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -307,6 +315,7 @@ jobs:
           path: |
             satanx-os.iso
             satanx-uefi.img
+            satanx-fs.img
             qemu-serial.log
             qemu-uefi-serial.log
             ovmf-debug.log
