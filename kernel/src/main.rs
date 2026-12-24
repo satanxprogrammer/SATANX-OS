@@ -1356,11 +1356,15 @@ fn files_open_file_snapshot(buffer: &mut [u8; 48]) -> Option<&str> {
 fn files_clear_open_file() {
     let target = core::ptr::addr_of_mut!(FILES_OPEN_FILE).cast::<u8>();
     for index in 0..48 { unsafe { write_volatile(target.add(index), 0); } }
-    unsafe { write_volatile(core::ptr::addr_of_mut!(FILES_OPEN_FILE_LEN), 0); }
+    unsafe {
+        write_volatile(core::ptr::addr_of_mut!(FILES_OPEN_FILE_LEN), 0);
+        write_volatile(core::ptr::addr_of_mut!(FILES_EDITING), false);
+    }
 }
 
 fn files_set_open_file(path: &str) {
     if path.is_empty() || path.len() >= 48 { return; }
+    files_set_editing(false);
     let target = core::ptr::addr_of_mut!(FILES_OPEN_FILE).cast::<u8>();
     for index in 0..48 {
         unsafe { write_volatile(target.add(index), path.as_bytes().get(index).copied().unwrap_or(0)); }
@@ -1399,6 +1403,9 @@ fn files_edit_snapshot(buffer: &mut [u8; 512]) -> usize {
 fn files_edit_load(path: &str) -> Result<(), &'static str> {
     let mut buffer = [0u8; 512];
     let len = with_persistent_fs(|fs| fs.read_file(path, &mut buffer))?;
+    if core::str::from_utf8(&buffer[..len]).is_err() {
+        return Err("binary files cannot be edited as text");
+    }
     let target = core::ptr::addr_of_mut!(FILES_EDIT_BUFFER).cast::<u8>();
     for index in 0..512 {
         unsafe { write_volatile(target.add(index), buffer.get(index).copied().unwrap_or(0)); }
