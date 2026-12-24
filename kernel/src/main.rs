@@ -1455,7 +1455,7 @@ fn desktop_render_files(
     display_fill_round_rect(address,pitch,width,height,x+166,top+4,92,26,6,palette.accent_surface);
     display_draw_text(address,pitch,width,height,x+176,top+10,"NEW FILE",palette.accent);
     display_fill_round_rect(address,pitch,width,height,x+264,top+4,76,26,6,palette.accent_surface);
-    display_draw_text(address,pitch,width,height,x+274,top+10,"DELETE",if files_delete_armed() {palette.danger} else {palette.muted});
+    display_draw_text(address,pitch,width,height,x+274,top+10,"DELETE",if files_delete_armed() {0x00e0_5a67} else {palette.muted});
     let mut status_buffer = [0u8; 64];
     let status = files_status_snapshot(&mut status_buffer);
     if !status.is_empty() {
