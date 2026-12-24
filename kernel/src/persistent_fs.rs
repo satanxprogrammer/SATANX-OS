@@ -90,9 +90,8 @@ impl<'a, D: FsDevice> PersistentFs<'a, D> {
             entry.size = get_u32(&raw, at + 56);
             entry.flags = get_u32(&raw, at + 60);
             if entry.used() {
-                if entry.path().is_empty() || entry.path().len() >= PATH_BYTES
-                    || !entry.path().starts_with('/') || entry.path() == "/"
-                    || entry.flags & !FLAG_DIRECTORY != 0 {
+                Self::validate_path(entry.path()).map_err(|_| "invalid SXFS directory entry")?;
+                if entry.flags & !FLAG_DIRECTORY != 0 {
                     return Err("invalid SXFS directory entry");
                 }
                 if entry.directory() {
@@ -300,7 +299,10 @@ impl<'a, D: FsDevice> PersistentFs<'a, D> {
         for (index, chunk) in data.chunks(SECTOR).enumerate() {
             let mut block = [0u8; SECTOR];
             block[..chunk.len()].copy_from_slice(chunk);
-            self.device.write_block(DATA_START + start as u64 + index as u64, &block)?;
+            if let Err(error) = self.device.write_block(DATA_START + start as u64 + index as u64, &block) {
+                self.free_extent(start, blocks as u32);
+                return Err(error);
+            }
         }
         if let Some(i) = existing {
             let old = self.entries[i];
