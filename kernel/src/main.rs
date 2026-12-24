@@ -66,6 +66,7 @@ static mut FILES_OPEN_FILE_LEN: usize = 0;
 static mut FILES_STATUS: [u8; 64] = [0; 64];
 static mut FILES_STATUS_LEN: usize = 0;
 static mut FILES_PAGE: usize = 0;
+static mut FILES_DELETE_ARMED: bool = false;
 
 #[repr(C)]
 struct FramebufferResponse {
@@ -1361,7 +1362,18 @@ fn files_set_open_file(path: &str) {
     for index in 0..48 {
         unsafe { write_volatile(target.add(index), path.as_bytes().get(index).copied().unwrap_or(0)); }
     }
-    unsafe { write_volatile(core::ptr::addr_of_mut!(FILES_OPEN_FILE_LEN), path.len()); }
+    unsafe {
+        write_volatile(core::ptr::addr_of_mut!(FILES_OPEN_FILE_LEN), path.len());
+        write_volatile(core::ptr::addr_of_mut!(FILES_DELETE_ARMED), false);
+    }
+}
+
+fn files_delete_armed() -> bool {
+    unsafe { read_volatile(core::ptr::addr_of!(FILES_DELETE_ARMED)) }
+}
+
+fn files_set_delete_armed(armed: bool) {
+    unsafe { write_volatile(core::ptr::addr_of_mut!(FILES_DELETE_ARMED), armed); }
 }
 
 fn format_page_label(current: usize, total: usize, output: &mut [u8; 24]) -> &str {
@@ -1442,10 +1454,12 @@ fn desktop_render_files(
     display_draw_text(address,pitch,width,height,x+64,top+10,"NEW FOLDER",palette.accent);
     display_fill_round_rect(address,pitch,width,height,x+166,top+4,92,26,6,palette.accent_surface);
     display_draw_text(address,pitch,width,height,x+176,top+10,"NEW FILE",palette.accent);
+    display_fill_round_rect(address,pitch,width,height,x+264,top+4,76,26,6,palette.accent_surface);
+    display_draw_text(address,pitch,width,height,x+274,top+10,"DELETE",if files_delete_armed() {palette.danger} else {palette.muted});
     let mut status_buffer = [0u8; 64];
     let status = files_status_snapshot(&mut status_buffer);
     if !status.is_empty() {
-        display_draw_text(address,pitch,width,height,x+270,top+10,status,palette.muted);
+        display_draw_text(address,pitch,width,height,x+350,top+10,status,palette.muted);
     }
     let mut path_buffer = [0u8; 48];
     let path = files_path_snapshot(&mut path_buffer);
@@ -1554,6 +1568,32 @@ fn desktop_files_click(state: &desktop::Desktop, x: u64, y: u64) -> bool {
                 }
             } else {
                 files_set_status("Path is too long");
+            }
+            return true;
+        }
+        if x >= bounds.x + 282 && x < bounds.x + 360 {
+            let mut opened_buffer = [0u8; 48];
+            let Some(opened) = files_open_file_snapshot(&mut opened_buffer) else {
+                files_set_delete_armed(false);
+                files_set_status("Open a file before deleting it");
+                return true;
+            };
+            if !files_delete_armed() {
+                files_set_delete_armed(true);
+                files_set_status("Click DELETE again to confirm");
+                return true;
+            }
+            match with_persistent_fs(|fs| fs.remove(opened)) {
+                Ok(()) => {
+                    files_clear_open_file();
+                    files_set_delete_armed(false);
+                    files_set_page(0);
+                    files_set_status("File deleted");
+                }
+                Err(error) => {
+                    files_set_delete_armed(false);
+                    files_set_status(error);
+                }
             }
             return true;
         }
