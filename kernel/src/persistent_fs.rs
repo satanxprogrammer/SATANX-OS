@@ -20,16 +20,6 @@ pub trait FsDevice {
     fn flush(&mut self) -> Result<(), &'static str>;
 }
 
-impl<D: crate::storage::BlockDevice> FsDevice for D {
-    fn block_count(&self) -> u64 { crate::storage::BlockDevice::block_count(self) }
-    fn read_block(&mut self, lba: u64, out: &mut [u8; SECTOR]) -> Result<(), &'static str> {
-        crate::storage::BlockDevice::read_block(self, lba, out)
-    }
-    fn write_block(&mut self, lba: u64, data: &[u8; SECTOR]) -> Result<(), &'static str> {
-        crate::storage::BlockDevice::write_block(self, lba, data)
-    }
-    fn flush(&mut self) -> Result<(), &'static str> { crate::storage::BlockDevice::flush(self) }
-}
 
 #[derive(Clone, Copy)]
 struct Entry {
@@ -218,7 +208,8 @@ impl<'a, D: FsDevice> PersistentFs<'a, D> {
         put_u32(&mut superblock, 24, DATA_START as u32);
         put_u32(&mut superblock, 28, crc32(&self.bitmap));
         put_u32(&mut superblock, 36, crc32(&raw));
-        put_u32(&mut superblock, 32, crc32(&superblock[..36]));
+        let header_crc = crc32(&superblock[..36]);
+        put_u32(&mut superblock, 32, header_crc);
         self.device.write_block(0, &superblock)?;
         self.device.flush()
     }
@@ -293,6 +284,8 @@ impl<'a, D: FsDevice> PersistentFs<'a, D> {
         let existing = self.find(path);
         if existing.is_some_and(|i| self.entries[i].directory()) { return Err("is a directory"); }
         self.parent_exists(path)?;
+        if existing.is_none() && self.entries.iter().all(|e| e.used()) { return Err("directory catalogue is full"); }
+        if data.len() > u32::MAX as usize { return Err("file is too large"); }
         let start = self.allocate(blocks as u32)?;
         for (index, chunk) in data.chunks(SECTOR).enumerate() {
             let mut block = [0u8; SECTOR];
