@@ -1361,7 +1361,7 @@ fn files_set_open_file(path: &str) {
     unsafe { write_volatile(core::ptr::addr_of_mut!(FILES_OPEN_FILE_LEN), path.len()); }
 }
 
-fn files_join_path(parent: &str, name: &str, output: &mut [u8; 48]) -> Option<&str> {
+fn files_join_path<'a>(parent: &str, name: &str, output: &'a mut [u8; 48]) -> Option<&'a str> {
     let mut len = 0usize;
     if parent != "/" {
         if parent.len() + 1 + name.len() >= output.len() { return None; }
