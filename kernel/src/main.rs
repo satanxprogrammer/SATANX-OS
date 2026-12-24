@@ -65,6 +65,7 @@ static mut FILES_OPEN_FILE: [u8; 48] = [0; 48];
 static mut FILES_OPEN_FILE_LEN: usize = 0;
 static mut FILES_STATUS: [u8; 64] = [0; 64];
 static mut FILES_STATUS_LEN: usize = 0;
+static mut FILES_PAGE: usize = 0;
 
 #[repr(C)]
 struct FramebufferResponse {
@@ -1363,6 +1364,34 @@ fn files_set_open_file(path: &str) {
     unsafe { write_volatile(core::ptr::addr_of_mut!(FILES_OPEN_FILE_LEN), path.len()); }
 }
 
+fn format_page_label(current: usize, total: usize, output: &mut [u8; 24]) -> &str {
+    let mut temp = [0u8; 24];
+    let mut at = 0usize;
+    for value in [current, total] {
+        let mut digits = [0u8; 20];
+        let mut n = value;
+        let mut len = 0usize;
+        loop {
+            digits[len] = b'0' + (n % 10) as u8;
+            len += 1;
+            n /= 10;
+            if n == 0 { break; }
+        }
+        for i in (0..len).rev() { temp[at] = digits[i]; at += 1; }
+        if at < temp.len() { temp[at] = if at == 1 || (at > 1 && temp[at-1].is_ascii_digit()) { b'/' } else { b' ' }; at += 1; }
+    }
+    output[..at].copy_from_slice(&temp[..at]);
+    core::str::from_utf8(&output[..at]).unwrap_or("")
+}
+
+fn files_page_snapshot() -> usize {
+    unsafe { read_volatile(core::ptr::addr_of!(FILES_PAGE)) }
+}
+
+fn files_set_page(page: usize) {
+    unsafe { write_volatile(core::ptr::addr_of_mut!(FILES_PAGE), page); }
+}
+
 fn files_set_status(message: &str) {
     let len = message.len().min(63);
     let target = core::ptr::addr_of_mut!(FILES_STATUS).cast::<u8>();
@@ -1438,10 +1467,13 @@ fn desktop_render_files(
         return;
     }
 
-    let mut row = 0u64;
+    let page = files_page_snapshot();
+    let first_row = page.saturating_mul(8);
+    let mut total_rows = 0usize;
     match with_persistent_fs(|fs| fs.list(path, |name, directory, size| {
-        let y = top + 76 + row * 38;
-        if row < 8 {
+        if total_rows >= first_row && total_rows < first_row + 8 {
+            let row = total_rows - first_row;
+            let y = top + 76 + row as u64 * 38;
             display_fill_round_rect(address,pitch,width,height,x+4,y,content_width.saturating_sub(8),32,6,
                 if row % 2 == 0 { palette.surface } else { palette.surface_alt });
             display_draw_text(address,pitch,width,height,x+14,y+9,if directory {"[DIR]"} else {"[FILE]"},
@@ -1452,12 +1484,23 @@ fn desktop_render_files(
                     if size==0 {"EMPTY"} else {"FILE"},palette.muted);
             }
         }
-        row += 1;
+        total_rows += 1;
     })) {
-        Ok(()) if row == 0 => display_draw_text(address,pitch,width,height,x+12,top+90,"This folder is empty.",palette.muted),
+        Ok(()) if total_rows == 0 => display_draw_text(address,pitch,width,height,x+12,top+90,"This folder is empty.",palette.muted),
         Ok(()) => {},
         Err(error) => display_draw_text(address,pitch,width,height,x+12,top+90,error,palette.muted),
     }
+    let page_count = total_rows.max(1).div_ceil(8);
+    let safe_page = page.min(page_count.saturating_sub(1));
+    if safe_page != page { files_set_page(safe_page); }
+    let footer_y = top + 76 + 8 * 38 + 6;
+    display_fill_round_rect(address,pitch,width,height,x+4,footer_y,content_width.saturating_sub(8),28,6,palette.surface_alt);
+    display_draw_text(address,pitch,width,height,x+14,footer_y+8,"PREV",if safe_page==0 {palette.muted} else {palette.accent});
+    display_draw_text(address,pitch,width,height,x+72,footer_y+8,"NEXT",if safe_page+1>=page_count {palette.muted} else {palette.accent});
+    let mut page_label = [0u8; 24];
+    let label = format_page_label(safe_page + 1, page_count, &mut page_label);
+    display_draw_text(address,pitch,width,height,x+132,footer_y+8,label,palette.text);
+
 }
 
 fn desktop_files_click(state: &desktop::Desktop, x: u64, y: u64) -> bool {
@@ -1480,6 +1523,7 @@ fn desktop_files_click(state: &desktop::Desktop, x: u64, y: u64) -> bool {
                 let parent_end = bytes.iter().rposition(|byte| *byte == b'/').unwrap_or(0);
                 let parent = if parent_end == 0 { "/" } else { core::str::from_utf8(&bytes[..parent_end]).unwrap_or("/") };
                 files_set_path(parent);
+                files_set_page(0);
             }
             return true;
         }
@@ -1487,6 +1531,7 @@ fn desktop_files_click(state: &desktop::Desktop, x: u64, y: u64) -> bool {
             let mut parent_buffer = [0u8; 48];
             let parent = files_path_snapshot(&mut parent_buffer);
             let mut new_path = [0u8; 48];
+            files_set_page(0);
             if let Some(path) = files_join_path(parent,"New Folder",&mut new_path) {
                 match with_persistent_fs(|fs| fs.mkdir(path)) {
                     Ok(()) => files_set_status("Folder created: New Folder"),
@@ -1501,6 +1546,7 @@ fn desktop_files_click(state: &desktop::Desktop, x: u64, y: u64) -> bool {
             let mut parent_buffer = [0u8; 48];
             let parent = files_path_snapshot(&mut parent_buffer);
             let mut new_path = [0u8; 48];
+            files_set_page(0);
             if let Some(path) = files_join_path(parent,"New File.txt",&mut new_path) {
                 match with_persistent_fs(|fs| fs.touch(path)) {
                     Ok(()) => files_set_status("File ready: New File.txt"),
@@ -1514,8 +1560,29 @@ fn desktop_files_click(state: &desktop::Desktop, x: u64, y: u64) -> bool {
         return false;
     }
     let row_start = toolbar_y + 76;
+    let footer_y = row_start + 8 * 38 + 6;
+    if y >= footer_y && y < footer_y + 28 {
+        let mut count = 0usize;
+        let mut parent_buffer = [0u8; 48];
+        let parent = files_path_snapshot(&mut parent_buffer);
+        let _ = with_persistent_fs(|fs| fs.list(parent, |_name,_directory,_size| count += 1));
+        let pages = count.max(1).div_ceil(8);
+        let page = files_page_snapshot().min(pages.saturating_sub(1));
+        if x >= bounds.x + 24 && x < bounds.x + 82 && page > 0 {
+            files_set_page(page - 1);
+            files_set_status("Previous page");
+            return true;
+        }
+        if x >= bounds.x + 82 && x < bounds.x + 140 && page + 1 < pages {
+            files_set_page(page + 1);
+            files_set_status("Next page");
+            return true;
+        }
+        return false;
+    }
+
     if y < row_start || y >= row_start + 8*38 { return false; }
-    let selected_row = ((y - row_start) / 38) as usize;
+    let selected_row = files_page_snapshot().saturating_mul(8) + ((y - row_start) / 38) as usize;
     let mut parent_buffer = [0u8; 48];
     let parent = files_path_snapshot(&mut parent_buffer);
     let mut item_index = 0usize;
@@ -1534,6 +1601,7 @@ fn desktop_files_click(state: &desktop::Desktop, x: u64, y: u64) -> bool {
     if selected_len == 0 { return false; }
     let selected = core::str::from_utf8(&selected_path[..selected_len]).unwrap_or("/");
     if selected_directory {
+        files_set_page(0);
         files_set_path(selected);
         files_set_status("Folder opened");
     } else {
