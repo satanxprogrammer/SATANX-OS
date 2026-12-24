@@ -63,6 +63,8 @@ static mut FILES_CURRENT_PATH: [u8; 48] = [0; 48];
 static mut FILES_CURRENT_PATH_LEN: usize = 0;
 static mut FILES_OPEN_FILE: [u8; 48] = [0; 48];
 static mut FILES_OPEN_FILE_LEN: usize = 0;
+static mut FILES_STATUS: [u8; 64] = [0; 64];
+static mut FILES_STATUS_LEN: usize = 0;
 
 #[repr(C)]
 struct FramebufferResponse {
@@ -1361,6 +1363,25 @@ fn files_set_open_file(path: &str) {
     unsafe { write_volatile(core::ptr::addr_of_mut!(FILES_OPEN_FILE_LEN), path.len()); }
 }
 
+fn files_set_status(message: &str) {
+    let len = message.len().min(63);
+    let target = core::ptr::addr_of_mut!(FILES_STATUS).cast::<u8>();
+    for index in 0..64 {
+        let byte = if index < len { message.as_bytes()[index] } else { 0 };
+        unsafe { write_volatile(target.add(index), byte); }
+    }
+    unsafe { write_volatile(core::ptr::addr_of_mut!(FILES_STATUS_LEN), len); }
+}
+
+fn files_status_snapshot(buffer: &mut [u8; 64]) -> &str {
+    let len = unsafe { read_volatile(core::ptr::addr_of!(FILES_STATUS_LEN)) }.min(63);
+    let source = core::ptr::addr_of!(FILES_STATUS).cast::<u8>();
+    for (index, byte) in buffer.iter_mut().enumerate().take(len) {
+        *byte = unsafe { read_volatile(source.add(index)) };
+    }
+    core::str::from_utf8(&buffer[..len]).unwrap_or("")
+}
+
 fn files_join_path<'a>(parent: &str, name: &str, output: &'a mut [u8; 48]) -> Option<&'a str> {
     let mut len = 0usize;
     if parent != "/" {
@@ -1392,6 +1413,11 @@ fn desktop_render_files(
     display_draw_text(address,pitch,width,height,x+64,top+10,"NEW FOLDER",palette.accent);
     display_fill_round_rect(address,pitch,width,height,x+166,top+4,92,26,6,palette.accent_surface);
     display_draw_text(address,pitch,width,height,x+176,top+10,"NEW FILE",palette.accent);
+    let mut status_buffer = [0u8; 64];
+    let status = files_status_snapshot(&mut status_buffer);
+    if !status.is_empty() {
+        display_draw_text(address,pitch,width,height,x+270,top+10,status,palette.muted);
+    }
     let mut path_buffer = [0u8; 48];
     let path = files_path_snapshot(&mut path_buffer);
     display_draw_text(address,pitch,width,height,x+8,top+44,path,palette.muted);
@@ -1448,6 +1474,7 @@ fn desktop_files_click(state: &desktop::Desktop, x: u64, y: u64) -> bool {
             let mut opened_buffer = [0u8; 48];
             if files_open_file_snapshot(&mut opened_buffer).is_some() {
                 files_clear_open_file();
+                files_set_status("Returned to folder");
             } else if current != "/" {
                 let bytes = current.as_bytes();
                 let parent_end = bytes.iter().rposition(|byte| *byte == b'/').unwrap_or(0);
@@ -1461,7 +1488,12 @@ fn desktop_files_click(state: &desktop::Desktop, x: u64, y: u64) -> bool {
             let parent = files_path_snapshot(&mut parent_buffer);
             let mut new_path = [0u8; 48];
             if let Some(path) = files_join_path(parent,"New Folder",&mut new_path) {
-                let _ = with_persistent_fs(|fs| fs.mkdir(path));
+                match with_persistent_fs(|fs| fs.mkdir(path)) {
+                    Ok(()) => files_set_status("Folder created: New Folder"),
+                    Err(error) => files_set_status(error),
+                }
+            } else {
+                files_set_status("Path is too long");
             }
             return true;
         }
@@ -1470,7 +1502,12 @@ fn desktop_files_click(state: &desktop::Desktop, x: u64, y: u64) -> bool {
             let parent = files_path_snapshot(&mut parent_buffer);
             let mut new_path = [0u8; 48];
             if let Some(path) = files_join_path(parent,"New File.txt",&mut new_path) {
-                let _ = with_persistent_fs(|fs| fs.touch(path));
+                match with_persistent_fs(|fs| fs.touch(path)) {
+                    Ok(()) => files_set_status("File ready: New File.txt"),
+                    Err(error) => files_set_status(error),
+                }
+            } else {
+                files_set_status("Path is too long");
             }
             return true;
         }
@@ -1496,7 +1533,13 @@ fn desktop_files_click(state: &desktop::Desktop, x: u64, y: u64) -> bool {
     }));
     if selected_len == 0 { return false; }
     let selected = core::str::from_utf8(&selected_path[..selected_len]).unwrap_or("/");
-    if selected_directory { files_set_path(selected); } else { files_set_open_file(selected); }
+    if selected_directory {
+        files_set_path(selected);
+        files_set_status("Folder opened");
+    } else {
+        files_set_open_file(selected);
+        files_set_status("File preview opened");
+    }
     true
 }
 
