@@ -7,6 +7,7 @@ use core::panic::PanicInfo;
 use core::ptr::{addr_of, read_volatile, write_volatile};
 
 mod ramfs;
+mod persistent_fs;
 mod memory;
 mod heap;
 mod interrupts;
@@ -21,6 +22,18 @@ mod keyboard;
 mod mouse;
 mod desktop;
 mod compositor;
+
+
+impl persistent_fs::FsDevice for storage::AhciDisk {
+    fn block_count(&self) -> u64 { storage::BlockDevice::block_count(self) }
+    fn read_block(&mut self, lba: u64, out: &mut [u8; 512]) -> Result<(), &'static str> {
+        storage::BlockDevice::read_block(self, lba, out)
+    }
+    fn write_block(&mut self, lba: u64, data: &[u8; 512]) -> Result<(), &'static str> {
+        storage::BlockDevice::write_block(self, lba, data)
+    }
+    fn flush(&mut self) -> Result<(), &'static str> { storage::BlockDevice::flush(self) }
+}
 
 const COM1: u16 = 0x3F8;
 const LIMINE_COMMON_MAGIC_0: u64 = 0xc7b1_dd30_df4c_8b88;
