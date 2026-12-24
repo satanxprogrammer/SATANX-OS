@@ -59,6 +59,10 @@ static mut HHDM_OFFSET: u64 = 0;
 static mut STORAGE_DISK: Option<storage::AhciDisk> = None;
 static mut SETTINGS_DISK: Option<storage::AhciDisk> = None;
 static mut FILESYSTEM_DISK: Option<storage::AhciDisk> = None;
+static mut FILES_CURRENT_PATH: [u8; 48] = [0; 48];
+static mut FILES_CURRENT_PATH_LEN: usize = 0;
+static mut FILES_OPEN_FILE: [u8; 48] = [0; 48];
+static mut FILES_OPEN_FILE_LEN: usize = 0;
 
 #[repr(C)]
 struct FramebufferResponse {
@@ -1304,6 +1308,198 @@ fn desktop_update_clock(state:&desktop::Desktop) {
     present_framebuffer_rect(x,0,160,38);
 }
 
+
+fn files_path_snapshot(buffer: &mut [u8; 48]) -> &str {
+    let len = unsafe { read_volatile(core::ptr::addr_of!(FILES_CURRENT_PATH_LEN)) };
+    if len == 0 {
+        buffer[0] = b'/';
+        unsafe {
+            write_volatile(core::ptr::addr_of_mut!(FILES_CURRENT_PATH_LEN), 1);
+            write_volatile(core::ptr::addr_of_mut!(FILES_CURRENT_PATH).cast::<u8>(), b'/');
+        }
+        return "/";
+    }
+    let source = core::ptr::addr_of!(FILES_CURRENT_PATH).cast::<u8>();
+    for (index, byte) in buffer.iter_mut().enumerate().take(len.min(48)) {
+        *byte = unsafe { read_volatile(source.add(index)) };
+    }
+    core::str::from_utf8(&buffer[..len.min(48)]).unwrap_or("/")
+}
+
+fn files_set_path(path: &str) {
+    if path.is_empty() || path.len() >= 48 { return; }
+    let target = core::ptr::addr_of_mut!(FILES_CURRENT_PATH).cast::<u8>();
+    for index in 0..48 {
+        unsafe { write_volatile(target.add(index), path.as_bytes().get(index).copied().unwrap_or(0)); }
+    }
+    unsafe { write_volatile(core::ptr::addr_of_mut!(FILES_CURRENT_PATH_LEN), path.len()); }
+    files_clear_open_file();
+}
+
+fn files_open_file_snapshot(buffer: &mut [u8; 48]) -> Option<&str> {
+    let len = unsafe { read_volatile(core::ptr::addr_of!(FILES_OPEN_FILE_LEN)) };
+    if len == 0 { return None; }
+    let source = core::ptr::addr_of!(FILES_OPEN_FILE).cast::<u8>();
+    for (index, byte) in buffer.iter_mut().enumerate().take(len.min(48)) {
+        *byte = unsafe { read_volatile(source.add(index)) };
+    }
+    core::str::from_utf8(&buffer[..len.min(48)]).ok()
+}
+
+fn files_clear_open_file() {
+    let target = core::ptr::addr_of_mut!(FILES_OPEN_FILE).cast::<u8>();
+    for index in 0..48 { unsafe { write_volatile(target.add(index), 0); } }
+    unsafe { write_volatile(core::ptr::addr_of_mut!(FILES_OPEN_FILE_LEN), 0); }
+}
+
+fn files_set_open_file(path: &str) {
+    if path.is_empty() || path.len() >= 48 { return; }
+    let target = core::ptr::addr_of_mut!(FILES_OPEN_FILE).cast::<u8>();
+    for index in 0..48 {
+        unsafe { write_volatile(target.add(index), path.as_bytes().get(index).copied().unwrap_or(0)); }
+    }
+    unsafe { write_volatile(core::ptr::addr_of_mut!(FILES_OPEN_FILE_LEN), path.len()); }
+}
+
+fn files_join_path(parent: &str, name: &str, output: &mut [u8; 48]) -> Option<&str> {
+    let mut len = 0usize;
+    if parent != "/" {
+        if parent.len() + 1 + name.len() >= output.len() { return None; }
+        output[..parent.len()].copy_from_slice(parent.as_bytes());
+        len = parent.len();
+        output[len] = b'/';
+        len += 1;
+    } else {
+        if 1 + name.len() >= output.len() { return None; }
+        output[0] = b'/';
+        len = 1;
+    }
+    output[len..len + name.len()].copy_from_slice(name.as_bytes());
+    len += name.len();
+    core::str::from_utf8(&output[..len]).ok()
+}
+
+fn desktop_render_files(
+    address: *mut u8, pitch: u64, width: u64, height: u64,
+    bounds: desktop::Rect, palette: desktop::Palette,
+) {
+    let x = bounds.x + 18;
+    let content_width = bounds.width.saturating_sub(36);
+    let top = bounds.y + 92;
+    display_fill_round_rect(address,pitch,width,height,x,top,content_width,34,8,palette.surface_alt);
+    display_draw_text(address,pitch,width,height,x+12,top+10,"UP",palette.accent);
+    display_fill_round_rect(address,pitch,width,height,x+54,top+4,104,26,6,palette.accent_surface);
+    display_draw_text(address,pitch,width,height,x+64,top+10,"NEW FOLDER",palette.accent);
+    display_fill_round_rect(address,pitch,width,height,x+166,top+4,92,26,6,palette.accent_surface);
+    display_draw_text(address,pitch,width,height,x+176,top+10,"NEW FILE",palette.accent);
+    let mut path_buffer = [0u8; 48];
+    let path = files_path_snapshot(&mut path_buffer);
+    display_draw_text(address,pitch,width,height,x+8,top+44,path,palette.muted);
+
+    let mut opened_buffer = [0u8; 48];
+    if let Some(opened) = files_open_file_snapshot(&mut opened_buffer) {
+        display_draw_text(address,pitch,width,height,x+8,top+76,opened,palette.accent);
+        let mut contents = [0u8; 512];
+        match with_persistent_fs(|fs| fs.read_file(opened, &mut contents)) {
+            Ok(size) => {
+                let text = core::str::from_utf8(&contents[..size]).unwrap_or("[binary or non-UTF-8 file]");
+                for (line, part) in text.split('\n').take(7).enumerate() {
+                    display_draw_text(address,pitch,width,height,x+12,top+108+line as u64*28,part,palette.text);
+                }
+            }
+            Err(error) => display_draw_text(address,pitch,width,height,x+12,top+108,error,palette.muted),
+        }
+        return;
+    }
+
+    let mut row = 0u64;
+    match with_persistent_fs(|fs| fs.list(path, |name, directory, size| {
+        let y = top + 76 + row * 38;
+        if row < 8 {
+            display_fill_round_rect(address,pitch,width,height,x+4,y,content_width.saturating_sub(8),32,6,
+                if row % 2 == 0 { palette.surface } else { palette.surface_alt });
+            display_draw_text(address,pitch,width,height,x+14,y+9,if directory {"[DIR]"} else {"[FILE]"},
+                if directory {palette.accent} else {palette.muted});
+            display_draw_text(address,pitch,width,height,x+78,y+9,name,palette.text);
+            if !directory {
+                display_draw_text(address,pitch,width,height,x+content_width.saturating_sub(100),y+9,
+                    if size==0 {"EMPTY"} else {"FILE"},palette.muted);
+            }
+        }
+        row += 1;
+    })) {
+        Ok(()) if row == 0 => display_draw_text(address,pitch,width,height,x+12,top+90,"This folder is empty.",palette.muted),
+        Ok(()) => {},
+        Err(error) => display_draw_text(address,pitch,width,height,x+12,top+90,error,palette.muted),
+    }
+}
+
+fn desktop_files_click(state: &desktop::Desktop, x: u64, y: u64) -> bool {
+    let Some(window) = state.windows().iter().rev().find(|window|
+        window.visible && window.workspace == state.workspace()
+        && window.app == desktop::App::Files && window.bounds.contains(x,y)
+    ) else { return false; };
+    let bounds = window.bounds;
+    let toolbar_y = bounds.y + 92;
+    if y >= toolbar_y && y < toolbar_y + 34 {
+        if x >= bounds.x + 18 && x < bounds.x + 70 {
+            let mut current_buffer = [0u8; 48];
+            let current = files_path_snapshot(&mut current_buffer);
+            let mut opened_buffer = [0u8; 48];
+            if files_open_file_snapshot(&mut opened_buffer).is_some() {
+                files_clear_open_file();
+            } else if current != "/" {
+                let bytes = current.as_bytes();
+                let parent_end = bytes.iter().rposition(|byte| *byte == b'/').unwrap_or(0);
+                let parent = if parent_end == 0 { "/" } else { core::str::from_utf8(&bytes[..parent_end]).unwrap_or("/") };
+                files_set_path(parent);
+            }
+            return true;
+        }
+        if x >= bounds.x + 72 && x < bounds.x + 180 {
+            let mut parent_buffer = [0u8; 48];
+            let parent = files_path_snapshot(&mut parent_buffer);
+            let mut new_path = [0u8; 48];
+            if let Some(path) = files_join_path(parent,"New Folder",&mut new_path) {
+                let _ = with_persistent_fs(|fs| fs.mkdir(path));
+            }
+            return true;
+        }
+        if x >= bounds.x + 184 && x < bounds.x + 284 {
+            let mut parent_buffer = [0u8; 48];
+            let parent = files_path_snapshot(&mut parent_buffer);
+            let mut new_path = [0u8; 48];
+            if let Some(path) = files_join_path(parent,"New File.txt",&mut new_path) {
+                let _ = with_persistent_fs(|fs| fs.touch(path));
+            }
+            return true;
+        }
+        return false;
+    }
+    let row_start = toolbar_y + 76;
+    if y < row_start || y >= row_start + 8*38 { return false; }
+    let selected_row = ((y - row_start) / 38) as usize;
+    let mut parent_buffer = [0u8; 48];
+    let parent = files_path_snapshot(&mut parent_buffer);
+    let mut item_index = 0usize;
+    let mut selected_path = [0u8; 48];
+    let mut selected_len = 0usize;
+    let mut selected_directory = false;
+    let _ = with_persistent_fs(|fs| fs.list(parent, |name,directory,_size| {
+        if item_index == selected_row {
+            if let Some(path) = files_join_path(parent,name,&mut selected_path) {
+                selected_len = path.len();
+                selected_directory = directory;
+            }
+        }
+        item_index += 1;
+    }));
+    if selected_len == 0 { return false; }
+    let selected = core::str::from_utf8(&selected_path[..selected_len]).unwrap_or("/");
+    if selected_directory { files_set_path(selected); } else { files_set_open_file(selected); }
+    true
+}
+
 fn desktop_render_all(state:&desktop::Desktop) {
     let palette=state.palette();
     desktop_render_theme(palette);
@@ -1388,13 +1584,7 @@ fn desktop_render_all(state:&desktop::Desktop) {
                 display_draw_text(a,p,w,h,r.x+34,r.y+180,"NATIVE GRAPHICAL TTY IS STILL IN DEVELOPMENT",0x008b_a3ba);
             }
             desktop::App::Files=>{
-                display_fill_rect(a,p,w,h,r.x+18,r.y+92,r.width-36,32,palette.surface_alt);
-                display_draw_text(a,p,w,h,r.x+30,r.y+104,"/ HOME",palette.accent);
-                for row in 0..4u64 {
-                    let yy=r.y+148+row*42;
-                    display_fill_rect(a,p,w,h,r.x+24,yy,r.width-48,34,if row%2==0{0x001d_2d40}else{0x0019_283a});
-                    display_draw_text(a,p,w,h,r.x+40,yy+12,match row{0=>"HOME",1=>"DOCUMENTS",2=>"DOWNLOADS",_=>"SYSTEM"},palette.text);
-                }
+                desktop_render_files(a,p,w,h,r,palette);
             }
             desktop::App::Browser=>{
                 display_fill_rect(a,p,w,h,r.x+18,r.y+92,r.width-36,34,palette.surface_alt);
@@ -2028,7 +2218,8 @@ fn terminal_loop() -> ! {
                 let y=unsafe{read_volatile(core::ptr::addr_of!(CURSOR_Y))};
                 cursor_hide();
                 let action=desktop_state.pointer_down(x,y);
-                if action!=desktop::DesktopAction::None { desktop_render_all(&desktop_state); }
+                let files_changed=desktop_files_click(&desktop_state,x,y);
+                if action!=desktop::DesktopAction::None || files_changed { desktop_render_all(&desktop_state); }
                 cursor_draw();
             }
             if event.released & 1 != 0 {
