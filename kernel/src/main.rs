@@ -1378,7 +1378,7 @@ fn format_page_label(current: usize, total: usize, output: &mut [u8; 24]) -> &st
             if n == 0 { break; }
         }
         for i in (0..len).rev() { temp[at] = digits[i]; at += 1; }
-        if at < temp.len() { temp[at] = if at == 1 || (at > 1 && temp[at-1].is_ascii_digit()) { b'/' } else { b' ' }; at += 1; }
+        if at < temp.len() { temp[at] = b'/'; at += 1; }
     }
     output[..at].copy_from_slice(&temp[..at]);
     core::str::from_utf8(&output[..at]).unwrap_or("")
