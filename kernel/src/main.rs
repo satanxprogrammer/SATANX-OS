@@ -58,6 +58,7 @@ static FRAME_ALLOCATOR: sync::IrqSpinLock<memory::FrameAllocator> = sync::IrqSpi
 static mut HHDM_OFFSET: u64 = 0;
 static mut STORAGE_DISK: Option<storage::AhciDisk> = None;
 static mut SETTINGS_DISK: Option<storage::AhciDisk> = None;
+static mut FILESYSTEM_DISK: Option<storage::AhciDisk> = None;
 
 #[repr(C)]
 struct FramebufferResponse {
@@ -628,6 +629,40 @@ fn initialize_settings_storage() {
         }
     }
 }
+
+fn initialize_filesystem_storage() {
+    let hhdm = unsafe { core::ptr::addr_of!(HHDM_OFFSET).read_volatile() };
+    let mut allocator = FRAME_ALLOCATOR.lock();
+    match unsafe { storage::AhciDisk::probe_port(&mut allocator, hhdm, Some(2)) } {
+        Ok(disk) => {
+            serial_write("Filesystem storage: dedicated SATA disk detected; sectors=");
+            serial_write_u64(disk.sector_count());
+            serial_write("\\n");
+            unsafe { core::ptr::addr_of_mut!(FILESYSTEM_DISK).write(Some(disk)); }
+        }
+        Err(error) => {
+            serial_write("Filesystem storage: ");
+            serial_write(error);
+            serial_write("\\n");
+        }
+    }
+}
+
+fn with_persistent_fs<R>(
+    operation: impl FnOnce(&mut persistent_fs::PersistentFs<'_, storage::AhciDisk>) -> Result<R, &'static str>,
+) -> Result<R, &'static str> {
+    let disk = unsafe { (&mut *core::ptr::addr_of_mut!(FILESYSTEM_DISK)).as_mut() }
+        .ok_or("dedicated filesystem disk is unavailable")?;
+    let mut filesystem = persistent_fs::PersistentFs::mount(disk)?;
+    operation(&mut filesystem)
+}
+
+fn normalize_fs_path(path: &str, current: &str, buffer: &mut [u8; 96]) -> Result<&str, &'static str> {
+    let normalized = ramfs::normalize(path, current, buffer)?;
+    if normalized.len() >= 48 { return Err("SXFS paths must be shorter than 48 bytes"); }
+    Ok(normalized)
+}
+
 
 fn load_desktop_settings() -> Option<desktop::DesktopSettings> {
     let disk = unsafe { (&mut *core::ptr::addr_of_mut!(SETTINGS_DISK)).as_mut() }?;
@@ -1566,6 +1601,14 @@ fn print_help() {
     serial_write("  cat PATH      Read file\n");
     serial_write("  write PATH TEXT  Write file\n");
     serial_write("  rm PATH       Remove empty file/directory\n");
+    serial_write("  fsformat      Format the dedicated blank SXFS disk (destructive)\n");
+    serial_write("  fsinfo        Show persistent filesystem capacity\n");
+    serial_write("  fsls [PATH]   List persistent directory entries\n");
+    serial_write("  fsmkdir PATH  Create persistent directory\n");
+    serial_write("  fstouch PATH  Create persistent file\n");
+    serial_write("  fswrite PATH TEXT  Write persistent file\n");
+    serial_write("  fscat PATH    Read persistent file (up to 512 bytes)\n");
+    serial_write("  fsrm PATH     Remove persistent file or empty directory\n");
     serial_write("  run demo      Execute built-in demo\n");
     serial_write("  exit          Explain shell status\n");
 }
@@ -1616,6 +1659,78 @@ fn execute_command(line: &str, cwd: &mut [u8; 96], cwd_len: &mut usize) {
         "pci" => run_pci_enumeration(),
         "disk" => report_storage(),
         "gpt" => report_gpt(),
+        "fsformat" => {
+            let disk = unsafe { (&mut *core::ptr::addr_of_mut!(FILESYSTEM_DISK)).as_mut() };
+            match disk {
+                Some(device) => match persistent_fs::PersistentFs::format(device) {
+                    Ok(fs) => { serial_write("SXFS format: PASS; capacity="); serial_write_u64(fs.capacity_bytes()); serial_write(" bytes\\n"); }
+                    Err(error) => { serial_write("SXFS format failed: "); serial_write(error); serial_write("\\n"); }
+                },
+                None => serial_write("SXFS: dedicated filesystem disk is unavailable\\n"),
+            }
+        },
+        "fsinfo" => match with_persistent_fs(|fs| {
+            serial_write("SXFS: mounted; capacity=");
+            serial_write_u64(fs.capacity_bytes());
+            serial_write(" bytes used-blocks=");
+            serial_write_u64(fs.used_blocks() as u64);
+            serial_write("\\n");
+            Ok(())
+        }) { Ok(()) => {}, Err(error) => { serial_write("fsinfo: "); serial_write(error); serial_write("\\n"); } },
+        "fsmkdir" | "fstouch" | "fsrm" => {
+            if argument.is_empty() { serial_write("path required\\n"); return; }
+            let mut path = [0u8; 96];
+            match normalize_fs_path(argument, current, &mut path) {
+                Ok(path) => {
+                    let result = with_persistent_fs(|fs| match name {
+                        "fsmkdir" => fs.mkdir(path),
+                        "fstouch" => fs.touch(path),
+                        _ => fs.remove(path),
+                    });
+                    match result { Ok(()) => serial_write("SXFS: operation complete\\n"), Err(error) => { serial_write(name); serial_write(": "); serial_write(error); serial_write("\\n"); } }
+                }
+                Err(error) => { serial_write("SXFS path: "); serial_write(error); serial_write("\\n"); }
+            }
+        },
+        "fswrite" => match argument.split_once(' ') {
+            Some((file, contents)) => {
+                let mut path = [0u8; 96];
+                match normalize_fs_path(file, current, &mut path) {
+                    Ok(path) => match with_persistent_fs(|fs| fs.write_file(path, contents.as_bytes())) {
+                        Ok(()) => serial_write("SXFS: written\\n"),
+                        Err(error) => { serial_write("fswrite: "); serial_write(error); serial_write("\\n"); }
+                    },
+                    Err(error) => { serial_write("fswrite: "); serial_write(error); serial_write("\\n"); }
+                }
+            }
+            None => serial_write("usage: fswrite PATH TEXT\\n"),
+        },
+        "fscat" => {
+            if argument.is_empty() { serial_write("usage: fscat PATH\\n"); return; }
+            let mut path = [0u8; 96];
+            let mut data = [0u8; 512];
+            match normalize_fs_path(argument, current, &mut path) {
+                Ok(path) => match with_persistent_fs(|fs| fs.read_file(path, &mut data)) {
+                    Ok(size) => { for byte in &data[..size] { serial_write_byte(*byte); } serial_write("\\n"); }
+                    Err(error) => { serial_write("fscat: "); serial_write(error); serial_write("\\n"); }
+                },
+                Err(error) => { serial_write("fscat: "); serial_write(error); serial_write("\\n"); }
+            }
+        },
+        "fsls" => {
+            let mut path = [0u8; 96];
+            match normalize_fs_path(if argument.is_empty() { "." } else { argument }, current, &mut path) {
+                Ok(path) => match with_persistent_fs(|fs| fs.list(path, |entry, directory, size| {
+                    serial_write(entry);
+                    if directory { serial_write("/"); } else { serial_write(" ("); serial_write_u64(size as u64); serial_write(" bytes)"); }
+                    serial_write("  ");
+                })) {
+                    Ok(()) => serial_write("\\n"),
+                    Err(error) => { serial_write("fsls: "); serial_write(error); serial_write("\\n"); }
+                },
+                Err(error) => { serial_write("fsls: "); serial_write(error); serial_write("\\n"); }
+            }
+        },
         "diskread" => match argument.parse::<u64>() { Ok(lba) => read_storage_sector(lba), Err(_) => serial_write("usage: diskread LBA\n") },
         "settings-test" => run_settings_storage_test(),
         "gfxdemo" => run_software_graphics_demo(),
@@ -2107,6 +2222,7 @@ pub extern "C" fn _start() -> ! {
     initialize_physical_allocator();
     initialize_storage();
     initialize_settings_storage();
+    initialize_filesystem_storage();
     initialize_framebuffer_splash();
     initialize_backbuffer();
     initialize_font();
