@@ -637,13 +637,13 @@ fn initialize_filesystem_storage() {
         Ok(disk) => {
             serial_write("Filesystem storage: dedicated SATA disk detected; sectors=");
             serial_write_u64(disk.sector_count());
-            serial_write("\\n");
+            serial_write("\n");
             unsafe { core::ptr::addr_of_mut!(FILESYSTEM_DISK).write(Some(disk)); }
         }
         Err(error) => {
             serial_write("Filesystem storage: ");
             serial_write(error);
-            serial_write("\\n");
+            serial_write("\n");
         }
     }
 }
@@ -1663,10 +1663,10 @@ fn execute_command(line: &str, cwd: &mut [u8; 96], cwd_len: &mut usize) {
             let disk = unsafe { (&mut *core::ptr::addr_of_mut!(FILESYSTEM_DISK)).as_mut() };
             match disk {
                 Some(device) => match persistent_fs::PersistentFs::format(device) {
-                    Ok(fs) => { serial_write("SXFS format: PASS; capacity="); serial_write_u64(fs.capacity_bytes()); serial_write(" bytes\\n"); }
-                    Err(error) => { serial_write("SXFS format failed: "); serial_write(error); serial_write("\\n"); }
+                    Ok(fs) => { serial_write("SXFS format: PASS; capacity="); serial_write_u64(fs.capacity_bytes()); serial_write(" bytes\n"); }
+                    Err(error) => { serial_write("SXFS format failed: "); serial_write(error); serial_write("\n"); }
                 },
-                None => serial_write("SXFS: dedicated filesystem disk is unavailable\\n"),
+                None => serial_write("SXFS: dedicated filesystem disk is unavailable\n"),
             }
         },
         "fsinfo" => match with_persistent_fs(|fs| {
@@ -1674,11 +1674,11 @@ fn execute_command(line: &str, cwd: &mut [u8; 96], cwd_len: &mut usize) {
             serial_write_u64(fs.capacity_bytes());
             serial_write(" bytes used-blocks=");
             serial_write_u64(fs.used_blocks() as u64);
-            serial_write("\\n");
+            serial_write("\n");
             Ok(())
-        }) { Ok(()) => {}, Err(error) => { serial_write("fsinfo: "); serial_write(error); serial_write("\\n"); } },
+        }) { Ok(()) => {}, Err(error) => { serial_write("fsinfo: "); serial_write(error); serial_write("\n"); } },
         "fsmkdir" | "fstouch" | "fsrm" => {
-            if argument.is_empty() { serial_write("path required\\n"); return; }
+            if argument.is_empty() { serial_write("path required\n"); return; }
             let mut path = [0u8; 96];
             match normalize_fs_path(argument, current, &mut path) {
                 Ok(path) => {
@@ -1687,9 +1687,9 @@ fn execute_command(line: &str, cwd: &mut [u8; 96], cwd_len: &mut usize) {
                         "fstouch" => fs.touch(path),
                         _ => fs.remove(path),
                     });
-                    match result { Ok(()) => serial_write("SXFS: operation complete\\n"), Err(error) => { serial_write(name); serial_write(": "); serial_write(error); serial_write("\\n"); } }
+                    match result { Ok(()) => serial_write("SXFS: operation complete\n"), Err(error) => { serial_write(name); serial_write(": "); serial_write(error); serial_write("\n"); } }
                 }
-                Err(error) => { serial_write("SXFS path: "); serial_write(error); serial_write("\\n"); }
+                Err(error) => { serial_write("SXFS path: "); serial_write(error); serial_write("\n"); }
             }
         },
         "fswrite" => match argument.split_once(' ') {
@@ -1697,24 +1697,24 @@ fn execute_command(line: &str, cwd: &mut [u8; 96], cwd_len: &mut usize) {
                 let mut path = [0u8; 96];
                 match normalize_fs_path(file, current, &mut path) {
                     Ok(path) => match with_persistent_fs(|fs| fs.write_file(path, contents.as_bytes())) {
-                        Ok(()) => serial_write("SXFS: written\\n"),
-                        Err(error) => { serial_write("fswrite: "); serial_write(error); serial_write("\\n"); }
+                        Ok(()) => serial_write("SXFS: written\n"),
+                        Err(error) => { serial_write("fswrite: "); serial_write(error); serial_write("\n"); }
                     },
-                    Err(error) => { serial_write("fswrite: "); serial_write(error); serial_write("\\n"); }
+                    Err(error) => { serial_write("fswrite: "); serial_write(error); serial_write("\n"); }
                 }
             }
-            None => serial_write("usage: fswrite PATH TEXT\\n"),
+            None => serial_write("usage: fswrite PATH TEXT\n"),
         },
         "fscat" => {
-            if argument.is_empty() { serial_write("usage: fscat PATH\\n"); return; }
+            if argument.is_empty() { serial_write("usage: fscat PATH\n"); return; }
             let mut path = [0u8; 96];
             let mut data = [0u8; 512];
             match normalize_fs_path(argument, current, &mut path) {
                 Ok(path) => match with_persistent_fs(|fs| fs.read_file(path, &mut data)) {
-                    Ok(size) => { for byte in &data[..size] { serial_write_byte(*byte); } serial_write("\\n"); }
-                    Err(error) => { serial_write("fscat: "); serial_write(error); serial_write("\\n"); }
+                    Ok(size) => { for byte in &data[..size] { serial_write_byte(*byte); } serial_write("\n"); }
+                    Err(error) => { serial_write("fscat: "); serial_write(error); serial_write("\n"); }
                 },
-                Err(error) => { serial_write("fscat: "); serial_write(error); serial_write("\\n"); }
+                Err(error) => { serial_write("fscat: "); serial_write(error); serial_write("\n"); }
             }
         },
         "fsls" => {
@@ -1725,10 +1725,10 @@ fn execute_command(line: &str, cwd: &mut [u8; 96], cwd_len: &mut usize) {
                     if directory { serial_write("/"); } else { serial_write(" ("); serial_write_u64(size as u64); serial_write(" bytes)"); }
                     serial_write("  ");
                 })) {
-                    Ok(()) => serial_write("\\n"),
-                    Err(error) => { serial_write("fsls: "); serial_write(error); serial_write("\\n"); }
+                    Ok(()) => serial_write("\n"),
+                    Err(error) => { serial_write("fsls: "); serial_write(error); serial_write("\n"); }
                 },
-                Err(error) => { serial_write("fsls: "); serial_write(error); serial_write("\\n"); }
+                Err(error) => { serial_write("fsls: "); serial_write(error); serial_write("\n"); }
             }
         },
         "diskread" => match argument.parse::<u64>() { Ok(lba) => read_storage_sector(lba), Err(_) => serial_write("usage: diskread LBA\n") },
