@@ -67,6 +67,9 @@ static mut FILES_STATUS: [u8; 64] = [0; 64];
 static mut FILES_STATUS_LEN: usize = 0;
 static mut FILES_PAGE: usize = 0;
 static mut FILES_DELETE_ARMED: bool = false;
+static mut FILES_EDITING: bool = false;
+static mut FILES_EDIT_BUFFER: [u8; 512] = [0; 512];
+static mut FILES_EDIT_LEN: usize = 0;
 
 #[repr(C)]
 struct FramebufferResponse {
@@ -1376,6 +1379,64 @@ fn files_set_delete_armed(armed: bool) {
     unsafe { write_volatile(core::ptr::addr_of_mut!(FILES_DELETE_ARMED), armed); }
 }
 
+fn files_is_editing() -> bool {
+    unsafe { read_volatile(core::ptr::addr_of!(FILES_EDITING)) }
+}
+
+fn files_set_editing(editing: bool) {
+    unsafe { write_volatile(core::ptr::addr_of_mut!(FILES_EDITING), editing); }
+}
+
+fn files_edit_snapshot(buffer: &mut [u8; 512]) -> usize {
+    let len = unsafe { read_volatile(core::ptr::addr_of!(FILES_EDIT_LEN)) }.min(512);
+    let source = core::ptr::addr_of!(FILES_EDIT_BUFFER).cast::<u8>();
+    for (index, byte) in buffer.iter_mut().enumerate().take(len) {
+        *byte = unsafe { read_volatile(source.add(index)) };
+    }
+    len
+}
+
+fn files_edit_load(path: &str) -> Result<(), &'static str> {
+    let mut buffer = [0u8; 512];
+    let len = with_persistent_fs(|fs| fs.read_file(path, &mut buffer))?;
+    let target = core::ptr::addr_of_mut!(FILES_EDIT_BUFFER).cast::<u8>();
+    for index in 0..512 {
+        unsafe { write_volatile(target.add(index), buffer.get(index).copied().unwrap_or(0)); }
+    }
+    unsafe {
+        write_volatile(core::ptr::addr_of_mut!(FILES_EDIT_LEN), len);
+        write_volatile(core::ptr::addr_of_mut!(FILES_EDITING), true);
+    }
+    Ok(())
+}
+
+fn files_edit_insert(byte: u8) {
+    let len = unsafe { read_volatile(core::ptr::addr_of!(FILES_EDIT_LEN)) }.min(512);
+    if len >= 512 { files_set_status("Editor full (512 bytes)"); return; }
+    let target = core::ptr::addr_of_mut!(FILES_EDIT_BUFFER).cast::<u8>();
+    unsafe {
+        write_volatile(target.add(len), byte);
+        write_volatile(core::ptr::addr_of_mut!(FILES_EDIT_LEN), len + 1);
+    }
+}
+
+fn files_edit_backspace() {
+    let len = unsafe { read_volatile(core::ptr::addr_of!(FILES_EDIT_LEN)) }.min(512);
+    if len == 0 { return; }
+    unsafe {
+        write_volatile(core::ptr::addr_of_mut!(FILES_EDIT_BUFFER).cast::<u8>().add(len - 1), 0);
+        write_volatile(core::ptr::addr_of_mut!(FILES_EDIT_LEN), len - 1);
+    }
+}
+
+fn files_edit_save() -> Result<(), &'static str> {
+    let mut buffer = [0u8; 512];
+    let len = files_edit_snapshot(&mut buffer);
+    let mut path_buffer = [0u8; 48];
+    let path = files_open_file_snapshot(&mut path_buffer).ok_or("No file is open")?;
+    with_persistent_fs(|fs| fs.write_file(path, &buffer[..len]))
+}
+
 fn format_page_label(current: usize, total: usize, output: &mut [u8; 24]) -> &str {
     let mut temp = [0u8; 24];
     let mut at = 0usize;
@@ -1454,8 +1515,10 @@ fn desktop_render_files(
     display_draw_text(address,pitch,width,height,x+64,top+10,"NEW FOLDER",palette.accent);
     display_fill_round_rect(address,pitch,width,height,x+166,top+4,92,26,6,palette.accent_surface);
     display_draw_text(address,pitch,width,height,x+176,top+10,"NEW FILE",palette.accent);
-    display_fill_round_rect(address,pitch,width,height,x+264,top+4,76,26,6,palette.accent_surface);
-    display_draw_text(address,pitch,width,height,x+274,top+10,"DELETE",if files_delete_armed() {0x00e0_5a67} else {palette.muted});
+    display_fill_round_rect(address,pitch,width,height,x+264,top+4,68,26,6,palette.accent_surface);
+    display_draw_text(address,pitch,width,height,x+274,top+10,"EDIT",palette.accent);
+    display_fill_round_rect(address,pitch,width,height,x+336,top+4,76,26,6,palette.accent_surface);
+    display_draw_text(address,pitch,width,height,x+346,top+10,"DELETE",if files_delete_armed() {0x00e0_5a67} else {palette.muted});
     let mut status_buffer = [0u8; 64];
     let status = files_status_snapshot(&mut status_buffer);
     if !status.is_empty() {
@@ -1468,15 +1531,25 @@ fn desktop_render_files(
     let mut opened_buffer = [0u8; 48];
     if let Some(opened) = files_open_file_snapshot(&mut opened_buffer) {
         display_draw_text(address,pitch,width,height,x+8,top+76,opened,palette.accent);
-        let mut contents = [0u8; 512];
-        match with_persistent_fs(|fs| fs.read_file(opened, &mut contents)) {
-            Ok(size) => {
-                let text = core::str::from_utf8(&contents[..size]).unwrap_or("[binary or non-UTF-8 file]");
-                for (line, part) in text.split('\n').take(7).enumerate() {
-                    display_draw_text(address,pitch,width,height,x+12,top+108+line as u64*28,part,palette.text);
-                }
+        if files_is_editing() {
+            display_draw_text(address,pitch,width,height,x+12,top+104,"EDITING  Ctrl+S: SAVE  Esc: CANCEL",palette.accent);
+            let mut edit_buffer = [0u8; 512];
+            let len = files_edit_snapshot(&mut edit_buffer);
+            let text = core::str::from_utf8(&edit_buffer[..len]).unwrap_or("[binary file: editing disabled]");
+            for (line, part) in text.split('\n').take(6).enumerate() {
+                display_draw_text(address,pitch,width,height,x+12,top+132+line as u64*28,part,palette.text);
             }
-            Err(error) => display_draw_text(address,pitch,width,height,x+12,top+108,error,palette.muted),
+        } else {
+            let mut contents = [0u8; 512];
+            match with_persistent_fs(|fs| fs.read_file(opened, &mut contents)) {
+                Ok(size) => {
+                    let text = core::str::from_utf8(&contents[..size]).unwrap_or("[binary or non-UTF-8 file]");
+                    for (line, part) in text.split('\n').take(7).enumerate() {
+                        display_draw_text(address,pitch,width,height,x+12,top+108+line as u64*28,part,palette.text);
+                    }
+                }
+                Err(error) => display_draw_text(address,pitch,width,height,x+12,top+108,error,palette.muted),
+            }
         }
         return;
     }
@@ -1571,7 +1644,19 @@ fn desktop_files_click(state: &desktop::Desktop, x: u64, y: u64) -> bool {
             }
             return true;
         }
-        if x >= bounds.x + 282 && x < bounds.x + 360 {
+        if x >= bounds.x + 282 && x < bounds.x + 354 {
+            let mut opened_buffer = [0u8; 48];
+            let Some(opened) = files_open_file_snapshot(&mut opened_buffer) else {
+                files_set_status("Open a file before editing");
+                return true;
+            };
+            match files_edit_load(opened) {
+                Ok(()) => files_set_status("Editor ready - Ctrl+S saves"),
+                Err(error) => files_set_status(error),
+            }
+            return true;
+        }
+        if x >= bounds.x + 354 && x < bounds.x + 430 {
             let mut opened_buffer = [0u8; 48];
             let Some(opened) = files_open_file_snapshot(&mut opened_buffer) else {
                 files_set_delete_armed(false);
@@ -1586,6 +1671,7 @@ fn desktop_files_click(state: &desktop::Desktop, x: u64, y: u64) -> bool {
             match with_persistent_fs(|fs| fs.remove(opened)) {
                 Ok(()) => {
                     files_clear_open_file();
+                    files_set_editing(false);
                     files_set_delete_armed(false);
                     files_set_page(0);
                     files_set_status("File deleted");
@@ -2497,6 +2583,29 @@ fn terminal_loop() -> ! {
                         _=>desktop::DesktopAction::None,
                     };
                     if action!=desktop::DesktopAction::None {cursor_hide();desktop_render_all(&desktop_state);cursor_draw();}
+                } else if files_is_editing() {
+                    if key.ctrl && key.ascii == Some(b's') {
+                        match files_edit_save() {
+                            Ok(()) => files_set_status("Saved to SXFS"),
+                            Err(error) => files_set_status(error),
+                        }
+                        cursor_hide();desktop_render_all(&desktop_state);cursor_draw();
+                    } else if !key.extended && key.code == 0x01 {
+                        files_set_editing(false);
+                        files_set_status("Edit cancelled");
+                        cursor_hide();desktop_render_all(&desktop_state);cursor_draw();
+                    } else if !key.extended && key.code == 0x0e {
+                        files_edit_backspace();
+                        cursor_hide();desktop_render_all(&desktop_state);cursor_draw();
+                    } else if !key.extended && key.code == 0x1c {
+                        files_edit_insert(b'\\n');
+                        cursor_hide();desktop_render_all(&desktop_state);cursor_draw();
+                    } else if !key.ctrl && !key.alt && !key.super_key {
+                        if let Some(byte) = key.ascii.filter(|byte| *byte >= 32 && *byte < 127) {
+                            files_edit_insert(byte);
+                            cursor_hide();desktop_render_all(&desktop_state);cursor_draw();
+                        }
+                    }
                 } else if key.ctrl && key.ascii==Some(b'c') {
                     input=Some(0x03);
                 } else {
