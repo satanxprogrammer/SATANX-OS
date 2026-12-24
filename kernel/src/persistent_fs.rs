@@ -99,6 +99,8 @@ impl<'a, D: FsDevice> PersistentFs<'a, D> {
                     if entry.blocks != 0 || entry.size != 0 { return Err("invalid SXFS directory record"); }
                 } else if entry.blocks == 0 && entry.size != 0 {
                     return Err("invalid SXFS file extent");
+                } else if entry.size as u64 > entry.blocks as u64 * SECTOR as u64 {
+                    return Err("SXFS file size exceeds allocated extent");
                 } else if entry.start.checked_add(entry.blocks).is_none_or(|end| end > total_blocks) {
                     return Err("SXFS file extent exceeds data region");
                 }
@@ -226,8 +228,16 @@ impl<'a, D: FsDevice> PersistentFs<'a, D> {
         for i in 0..ENTRY_COUNT {
             if !self.entries[i].used() { continue; }
             for j in i + 1..ENTRY_COUNT {
-                if self.entries[j].used() && self.entries[i].path() == self.entries[j].path() {
+                if !self.entries[j].used() { continue; }
+                if self.entries[i].path() == self.entries[j].path() {
                     return Err("duplicate SXFS path");
+                }
+                let a = self.entries[i];
+                let b = self.entries[j];
+                if !a.directory() && !b.directory() && a.blocks != 0 && b.blocks != 0 {
+                    let a_end = a.start.checked_add(a.blocks).ok_or("SXFS extent overflow")?;
+                    let b_end = b.start.checked_add(b.blocks).ok_or("SXFS extent overflow")?;
+                    if a.start < b_end && b.start < a_end { return Err("overlapping SXFS file extents"); }
                 }
             }
         }
