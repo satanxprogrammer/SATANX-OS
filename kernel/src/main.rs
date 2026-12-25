@@ -1470,18 +1470,18 @@ fn files_edit_move_cursor(direction: i8) {
     let len = unsafe { read_volatile(core::ptr::addr_of!(FILES_EDIT_LEN)) }.min(512);
     let mut cursor = unsafe { read_volatile(core::ptr::addr_of!(FILES_EDIT_CURSOR)) }.min(len);
     let source = core::ptr::addr_of!(FILES_EDIT_BUFFER).cast::<u8>();
-    if direction < 0 {
+    if direction == 2 {
+        while cursor < len && unsafe { read_volatile(source.add(cursor)) } != b'\n' {
+            cursor += 1;
+        }
+    } else if direction == 0 {
+        while cursor > 0 && unsafe { read_volatile(source.add(cursor - 1)) } != b'\n' {
+            cursor -= 1;
+        }
+    } else if direction < 0 {
         cursor = cursor.saturating_sub(1);
     } else if direction > 0 {
         cursor = cursor.saturating_add(1).min(len);
-    } else if direction == 0 {
-        while cursor > 0 && unsafe { read_volatile(source.add(cursor - 1)) } != b'\\n' {
-            cursor -= 1;
-        }
-    } else {
-        while cursor < len && unsafe { read_volatile(source.add(cursor)) } != b'\\n' {
-            cursor += 1;
-        }
     }
     unsafe { write_volatile(core::ptr::addr_of_mut!(FILES_EDIT_CURSOR), cursor); }
 }
