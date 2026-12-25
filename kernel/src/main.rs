@@ -1436,7 +1436,7 @@ fn files_edit_insert(byte: u8) {
 }
 
 fn files_edit_backspace() {
-    let len = unsafe { read_volatile(core::ptr::addr_of!(FILES_EDIT_LEN)) }.min(512);
+    let len = unsafe { read_volatile(core::ptr::addr_of!(FILES_EDIT_LEN)) }.min(4096);
     let cursor = unsafe { read_volatile(core::ptr::addr_of!(FILES_EDIT_CURSOR)) }.min(len);
     if cursor == 0 { return; }
     let target = core::ptr::addr_of_mut!(FILES_EDIT_BUFFER).cast::<u8>();
@@ -1452,7 +1452,7 @@ fn files_edit_backspace() {
 }
 
 fn files_edit_delete() {
-    let len = unsafe { read_volatile(core::ptr::addr_of!(FILES_EDIT_LEN)) }.min(512);
+    let len = unsafe { read_volatile(core::ptr::addr_of!(FILES_EDIT_LEN)) }.min(4096);
     let cursor = unsafe { read_volatile(core::ptr::addr_of!(FILES_EDIT_CURSOR)) }.min(len);
     if cursor >= len { return; }
     let target = core::ptr::addr_of_mut!(FILES_EDIT_BUFFER).cast::<u8>();
@@ -1467,7 +1467,7 @@ fn files_edit_delete() {
 }
 
 fn files_edit_move_cursor(direction: i8) {
-    let len = unsafe { read_volatile(core::ptr::addr_of!(FILES_EDIT_LEN)) }.min(512);
+    let len = unsafe { read_volatile(core::ptr::addr_of!(FILES_EDIT_LEN)) }.min(4096);
     let mut cursor = unsafe { read_volatile(core::ptr::addr_of!(FILES_EDIT_CURSOR)) }.min(len);
     let source = core::ptr::addr_of!(FILES_EDIT_BUFFER).cast::<u8>();
     if direction == 2 {
