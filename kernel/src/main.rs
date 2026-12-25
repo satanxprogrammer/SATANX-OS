@@ -1596,6 +1596,15 @@ fn desktop_render_files(
             for (line, part) in text.split('\n').take(6).enumerate() {
                 display_draw_text(address,pitch,width,height,x+12,top+132+line as u64*28,part,palette.text);
             }
+            let cursor = unsafe { read_volatile(core::ptr::addr_of!(FILES_EDIT_CURSOR)) }.min(len);
+            let before = &edit_buffer[..cursor];
+            let line = before.iter().filter(|byte| **byte == b'\n').count();
+            let column = before.iter().rposition(|byte| *byte == b'\n')
+                .map(|last| before.len() - last - 1).unwrap_or(before.len());
+            if line < 6 {
+                let caret_x = x + 12 + (column as u64 * 10).min(content_width.saturating_sub(28));
+                display_fill_rect(address,pitch,width,height,caret_x,top+132+line as u64*28,2,18,palette.accent);
+            }
         } else {
             let mut contents = [0u8; 512];
             match with_persistent_fs(|fs| fs.read_file(opened, &mut contents)) {
