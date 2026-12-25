@@ -2605,7 +2605,7 @@ fn terminal_loop() -> ! {
                         files_edit_backspace();
                         cursor_hide();desktop_render_all(&desktop_state);cursor_draw();
                     } else if !key.extended && key.code == 0x1c {
-                        files_edit_insert(b'\\n');
+                        files_edit_insert(b'\n');
                         cursor_hide();desktop_render_all(&desktop_state);cursor_draw();
                     } else if !key.ctrl && !key.alt && !key.super_key {
                         if let Some(byte) = key.ascii.filter(|byte| *byte >= 32 && *byte < 127) {
