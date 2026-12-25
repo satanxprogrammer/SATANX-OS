@@ -70,6 +70,7 @@ static mut FILES_DELETE_ARMED: bool = false;
 static mut FILES_EDITING: bool = false;
 static mut FILES_EDIT_BUFFER: [u8; 512] = [0; 512];
 static mut FILES_EDIT_LEN: usize = 0;
+static mut FILES_EDIT_CURSOR: usize = 0;
 
 #[repr(C)]
 struct FramebufferResponse {
@@ -1412,6 +1413,7 @@ fn files_edit_load(path: &str) -> Result<(), &'static str> {
     }
     unsafe {
         write_volatile(core::ptr::addr_of_mut!(FILES_EDIT_LEN), len);
+        write_volatile(core::ptr::addr_of_mut!(FILES_EDIT_CURSOR), len);
         write_volatile(core::ptr::addr_of_mut!(FILES_EDITING), true);
     }
     Ok(())
@@ -1419,21 +1421,69 @@ fn files_edit_load(path: &str) -> Result<(), &'static str> {
 
 fn files_edit_insert(byte: u8) {
     let len = unsafe { read_volatile(core::ptr::addr_of!(FILES_EDIT_LEN)) }.min(512);
+    let cursor = unsafe { read_volatile(core::ptr::addr_of!(FILES_EDIT_CURSOR)) }.min(len);
     if len >= 512 { files_set_status("Editor full (512 bytes)"); return; }
     let target = core::ptr::addr_of_mut!(FILES_EDIT_BUFFER).cast::<u8>();
     unsafe {
-        write_volatile(target.add(len), byte);
+        for index in (cursor..len).rev() {
+            let value = read_volatile(target.add(index));
+            write_volatile(target.add(index + 1), value);
+        }
+        write_volatile(target.add(cursor), byte);
         write_volatile(core::ptr::addr_of_mut!(FILES_EDIT_LEN), len + 1);
+        write_volatile(core::ptr::addr_of_mut!(FILES_EDIT_CURSOR), cursor + 1);
     }
 }
 
 fn files_edit_backspace() {
     let len = unsafe { read_volatile(core::ptr::addr_of!(FILES_EDIT_LEN)) }.min(512);
-    if len == 0 { return; }
+    let cursor = unsafe { read_volatile(core::ptr::addr_of!(FILES_EDIT_CURSOR)) }.min(len);
+    if cursor == 0 { return; }
+    let target = core::ptr::addr_of_mut!(FILES_EDIT_BUFFER).cast::<u8>();
     unsafe {
-        write_volatile(core::ptr::addr_of_mut!(FILES_EDIT_BUFFER).cast::<u8>().add(len - 1), 0);
+        for index in cursor..len {
+            let value = read_volatile(target.add(index));
+            write_volatile(target.add(index - 1), value);
+        }
+        write_volatile(target.add(len - 1), 0);
+        write_volatile(core::ptr::addr_of_mut!(FILES_EDIT_LEN), len - 1);
+        write_volatile(core::ptr::addr_of_mut!(FILES_EDIT_CURSOR), cursor - 1);
+    }
+}
+
+fn files_edit_delete() {
+    let len = unsafe { read_volatile(core::ptr::addr_of!(FILES_EDIT_LEN)) }.min(512);
+    let cursor = unsafe { read_volatile(core::ptr::addr_of!(FILES_EDIT_CURSOR)) }.min(len);
+    if cursor >= len { return; }
+    let target = core::ptr::addr_of_mut!(FILES_EDIT_BUFFER).cast::<u8>();
+    unsafe {
+        for index in cursor + 1..len {
+            let value = read_volatile(target.add(index));
+            write_volatile(target.add(index - 1), value);
+        }
+        write_volatile(target.add(len - 1), 0);
         write_volatile(core::ptr::addr_of_mut!(FILES_EDIT_LEN), len - 1);
     }
+}
+
+fn files_edit_move_cursor(direction: i8) {
+    let len = unsafe { read_volatile(core::ptr::addr_of!(FILES_EDIT_LEN)) }.min(512);
+    let mut cursor = unsafe { read_volatile(core::ptr::addr_of!(FILES_EDIT_CURSOR)) }.min(len);
+    let source = core::ptr::addr_of!(FILES_EDIT_BUFFER).cast::<u8>();
+    if direction < 0 {
+        cursor = cursor.saturating_sub(1);
+    } else if direction > 0 {
+        cursor = cursor.saturating_add(1).min(len);
+    } else if direction == 0 {
+        while cursor > 0 && unsafe { read_volatile(source.add(cursor - 1)) } != b'\\n' {
+            cursor -= 1;
+        }
+    } else {
+        while cursor < len && unsafe { read_volatile(source.add(cursor)) } != b'\\n' {
+            cursor += 1;
+        }
+    }
+    unsafe { write_volatile(core::ptr::addr_of_mut!(FILES_EDIT_CURSOR), cursor); }
 }
 
 fn files_edit_save() -> Result<(), &'static str> {
@@ -2603,6 +2653,21 @@ fn terminal_loop() -> ! {
                         cursor_hide();desktop_render_all(&desktop_state);cursor_draw();
                     } else if !key.extended && key.code == 0x0e {
                         files_edit_backspace();
+                        cursor_hide();desktop_render_all(&desktop_state);cursor_draw();
+                    } else if key.extended && key.code == 0x4b {
+                        files_edit_move_cursor(-1);
+                        cursor_hide();desktop_render_all(&desktop_state);cursor_draw();
+                    } else if key.extended && key.code == 0x4d {
+                        files_edit_move_cursor(1);
+                        cursor_hide();desktop_render_all(&desktop_state);cursor_draw();
+                    } else if key.extended && key.code == 0x47 {
+                        files_edit_move_cursor(0);
+                        cursor_hide();desktop_render_all(&desktop_state);cursor_draw();
+                    } else if key.extended && key.code == 0x4f {
+                        files_edit_move_cursor(2);
+                        cursor_hide();desktop_render_all(&desktop_state);cursor_draw();
+                    } else if key.extended && key.code == 0x53 {
+                        files_edit_delete();
                         cursor_hide();desktop_render_all(&desktop_state);cursor_draw();
                     } else if !key.extended && key.code == 0x1c {
                         files_edit_insert(b'\n');
