@@ -44,6 +44,19 @@ Do not imply that a VGPU API or a working VM display driver automatically makes 
 - Launch and benchmark Minecraft in VMware, VirtualBox, and QEMU/KVM where the host exposes suitable acceleration.
 - Never claim all VMs are equivalent; publish a tested compatibility matrix.
 
-## Current status
+## Current implementation status
 
-This document is a design and acceptance-test plan. The VGPU, adapter drivers, OpenGL layer, and Minecraft platform bridge are not implemented yet.
+The first VGPU core primitives now exist in `kernel/src/vgpu.rs`:
+
+- Versioned ABI header and capability/acceleration-class types.
+- Generation-checked resource handles, bounded resource budgets, and fence-aware destruction.
+- A bounded command validator for NOP, clear, draw, and present commands.
+- A fixed-capacity command queue with sequence numbers, fences, completion retirement, and reset invalidation.
+- A safe allocation-free command encoder for the initial command set.
+- A backend trait and device wrapper, exercised with a mock backend.
+- A bounded CPU software surface and framebuffer backend for clear/present operations.
+- PCI identification for several common virtual display adapters in `kernel/src/pci.rs`.
+
+These are foundational building blocks, not a complete GPU stack. The software backend currently does not execute draw calls or shaders. PCI identification is not the same as initializing an adapter driver. VirtIO-GPU transport/commands, VMware SVGA, VirtualBox VMSVGA, native GPU drivers, shader execution, OpenGL compatibility, and the Minecraft platform bridge remain future work. The kernel desktop is not yet rendered through a selected VGPU device.
+
+The command encoder is covered by unit tests for valid command batches, sequence handling, zero-vertex rejection, and fixed-capacity limits. CI must pass before this increment is considered verified; VM and physical-hardware validation remain separate acceptance requirements.
