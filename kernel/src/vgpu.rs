@@ -179,6 +179,57 @@ mod tests{
  #[test]fn rejects_unknown_opcode(){let b=command(99,1,&[]);assert_eq!(validate_batch(b.as_slice(),&ResourceTable::new(0),1),Err(VgpuError::UnknownOpcode));}
 }
 
+/// Safe, allocation-free encoder for the initial VGPU command set.
+/// Sequence numbers are assigned here; callers never need to write wire headers.
+pub struct CommandEncoder {
+ bytes: [u8; MAX_BATCH_BYTES],
+ len: usize,
+ next_sequence: u64,
+}
+impl CommandEncoder {
+ pub const fn new(first_sequence:u64)->Self {
+  Self { bytes:[0;MAX_BATCH_BYTES],len:0,next_sequence:first_sequence }
+ }
+ fn push(&mut self,opcode:u16,payload:&[u8])->Result<(),VgpuError> {
+  let raw=COMMAND_HEADER_BYTES.checked_add(payload.len()).ok_or(VgpuError::CommandTooLarge)?;
+  let size=raw.checked_add(7).ok_or(VgpuError::CommandTooLarge)? & !7;
+  let end=self.len.checked_add(size).ok_or(VgpuError::CommandTooLarge)?;
+  if end>MAX_BATCH_BYTES{return Err(VgpuError::CommandTooLarge);}
+  let next=self.next_sequence.checked_add(1).ok_or(VgpuError::InvalidSequence)?;
+  let start=self.len;
+  self.bytes[start..start+2].copy_from_slice(&opcode.to_le_bytes());
+  self.bytes[start+2..start+4].copy_from_slice(&0u16.to_le_bytes());
+  self.bytes[start+4..start+8].copy_from_slice(&(size as u32).to_le_bytes());
+  self.bytes[start+8..start+16].copy_from_slice(&self.next_sequence.to_le_bytes());
+  self.bytes[start+COMMAND_HEADER_BYTES..start+COMMAND_HEADER_BYTES+payload.len()].copy_from_slice(payload);
+  self.bytes[start+COMMAND_HEADER_BYTES+payload.len()..end].fill(0);
+  self.len=end;self.next_sequence=next;Ok(())
+ }
+ pub fn nop(&mut self)->Result<(),VgpuError>{self.push(OP_NOP,&[])}
+ pub fn clear(&mut self,target:ResourceHandle,argb:u32)->Result<(),VgpuError>{
+  let mut payload=[0u8;16];
+  payload[..8].copy_from_slice(&target.0.to_le_bytes());
+  payload[8..12].copy_from_slice(&argb.to_le_bytes());
+  self.push(OP_CLEAR,&payload)
+ }
+ pub fn draw(&mut self,pipeline:ResourceHandle,vertices:ResourceHandle,count:u32)->Result<(),VgpuError>{
+  if count==0{return Err(VgpuError::InvalidDrawCount);}
+  let mut payload=[0u8;24];
+  payload[..8].copy_from_slice(&pipeline.0.to_le_bytes());
+  payload[8..16].copy_from_slice(&vertices.0.to_le_bytes());
+  payload[16..20].copy_from_slice(&count.to_le_bytes());
+  self.push(OP_DRAW,&payload)
+ }
+ pub fn present(&mut self,target:ResourceHandle)->Result<(),VgpuError>{
+  self.push(OP_PRESENT,&target.0.to_le_bytes())
+ }
+ pub fn as_bytes(&self)->&[u8]{&self.bytes[..self.len]}
+ pub fn len(&self)->usize{self.len}
+ pub fn is_empty(&self)->bool{self.len==0}
+ pub fn next_sequence(&self)->u64{self.next_sequence}
+ pub fn clear_all(&mut self){self.bytes.fill(0);self.len=0;}
+}
+
 pub const MAX_QUEUED_BATCHES:usize=8;
 pub const MAX_BATCH_BYTES:usize=4096;
 #[derive(Clone,Copy)]
@@ -268,6 +319,32 @@ fn mark_batch_resources(bytes:&[u8],fence:u64,resources:&mut ResourceTable)->Res
 }
 
 #[cfg(test)]
+#[cfg(test)]
+mod encoder_tests {
+ use super::*;
+ #[test] fn encoder_builds_valid_clear_and_present_batch() {
+  let mut resources=ResourceTable::new(1024);
+  let target=resources.create(ResourceKind::RenderTarget,256).unwrap();
+  let mut encoder=CommandEncoder::new(1);
+  encoder.clear(target,0xff102030).unwrap();
+  encoder.present(target).unwrap();
+  let summary=validate_batch(encoder.as_bytes(),&resources,1).unwrap();
+  assert_eq!(summary.commands,2);
+  assert_eq!(summary.last_sequence,2);
+  assert_eq!(encoder.next_sequence(),3);
+ }
+ #[test] fn encoder_rejects_zero_vertex_draws_without_consuming_sequence() {
+  let mut encoder=CommandEncoder::new(9);
+  assert_eq!(encoder.draw(ResourceHandle(1),ResourceHandle(2),0),Err(VgpuError::InvalidDrawCount));
+  assert_eq!(encoder.next_sequence(),9);
+ }
+ #[test] fn encoder_respects_fixed_batch_capacity() {
+  let mut encoder=CommandEncoder::new(1);
+  for _ in 0..MAX_BATCH_BYTES/COMMAND_HEADER_BYTES { encoder.nop().unwrap(); }
+  assert_eq!(encoder.nop(),Err(VgpuError::CommandTooLarge));
+ }
+}
+
 mod queue_tests{
  use super::*;
  #[test]fn queue_fence_protects_resources_until_completion(){
