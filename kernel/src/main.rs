@@ -68,7 +68,7 @@ static mut FILES_STATUS_LEN: usize = 0;
 static mut FILES_PAGE: usize = 0;
 static mut FILES_DELETE_ARMED: bool = false;
 static mut FILES_EDITING: bool = false;
-static mut FILES_EDIT_BUFFER: [u8; 512] = [0; 512];
+static mut FILES_EDIT_BUFFER: [u8; 4096] = [0; 4096];
 static mut FILES_EDIT_LEN: usize = 0;
 static mut FILES_EDIT_CURSOR: usize = 0;
 
@@ -1392,8 +1392,8 @@ fn files_set_editing(editing: bool) {
     unsafe { write_volatile(core::ptr::addr_of_mut!(FILES_EDITING), editing); }
 }
 
-fn files_edit_snapshot(buffer: &mut [u8; 512]) -> usize {
-    let len = unsafe { read_volatile(core::ptr::addr_of!(FILES_EDIT_LEN)) }.min(512);
+fn files_edit_snapshot(buffer: &mut [u8; 4096]) -> usize {
+    let len = unsafe { read_volatile(core::ptr::addr_of!(FILES_EDIT_LEN)) }.min(4096);
     let source = core::ptr::addr_of!(FILES_EDIT_BUFFER).cast::<u8>();
     for (index, byte) in buffer.iter_mut().enumerate().take(len) {
         *byte = unsafe { read_volatile(source.add(index)) };
@@ -1402,13 +1402,13 @@ fn files_edit_snapshot(buffer: &mut [u8; 512]) -> usize {
 }
 
 fn files_edit_load(path: &str) -> Result<(), &'static str> {
-    let mut buffer = [0u8; 512];
+    let mut buffer = [0u8; 4096];
     let len = with_persistent_fs(|fs| fs.read_file(path, &mut buffer))?;
     if core::str::from_utf8(&buffer[..len]).is_err() {
         return Err("binary files cannot be edited as text");
     }
     let target = core::ptr::addr_of_mut!(FILES_EDIT_BUFFER).cast::<u8>();
-    for index in 0..512 {
+    for index in 0..4096 {
         unsafe { write_volatile(target.add(index), buffer.get(index).copied().unwrap_or(0)); }
     }
     unsafe {
@@ -1420,9 +1420,9 @@ fn files_edit_load(path: &str) -> Result<(), &'static str> {
 }
 
 fn files_edit_insert(byte: u8) {
-    let len = unsafe { read_volatile(core::ptr::addr_of!(FILES_EDIT_LEN)) }.min(512);
+    let len = unsafe { read_volatile(core::ptr::addr_of!(FILES_EDIT_LEN)) }.min(4096);
     let cursor = unsafe { read_volatile(core::ptr::addr_of!(FILES_EDIT_CURSOR)) }.min(len);
-    if len >= 512 { files_set_status("Editor full (512 bytes)"); return; }
+    if len >= 4096 { files_set_status("Editor full (4096 bytes)"); return; }
     let target = core::ptr::addr_of_mut!(FILES_EDIT_BUFFER).cast::<u8>();
     unsafe {
         for index in (cursor..len).rev() {
@@ -1487,7 +1487,7 @@ fn files_edit_move_cursor(direction: i8) {
 }
 
 fn files_edit_save() -> Result<(), &'static str> {
-    let mut buffer = [0u8; 512];
+    let mut buffer = [0u8; 4096];
     let len = files_edit_snapshot(&mut buffer);
     let mut path_buffer = [0u8; 48];
     let path = files_open_file_snapshot(&mut path_buffer).ok_or("No file is open")?;
@@ -1590,20 +1590,22 @@ fn desktop_render_files(
         display_draw_text(address,pitch,width,height,x+8,top+76,opened,palette.accent);
         if files_is_editing() {
             display_draw_text(address,pitch,width,height,x+12,top+104,"EDITING  Ctrl+S: SAVE  Esc: CANCEL",palette.accent);
-            let mut edit_buffer = [0u8; 512];
+            let mut edit_buffer = [0u8; 4096];
             let len = files_edit_snapshot(&mut edit_buffer);
             let text = core::str::from_utf8(&edit_buffer[..len]).unwrap_or("[binary file: editing disabled]");
-            for (line, part) in text.split('\n').take(6).enumerate() {
-                display_draw_text(address,pitch,width,height,x+12,top+132+line as u64*28,part,palette.text);
-            }
             let cursor = unsafe { read_volatile(core::ptr::addr_of!(FILES_EDIT_CURSOR)) }.min(len);
             let before = &edit_buffer[..cursor];
-            let line = before.iter().filter(|byte| **byte == b'\n').count();
+            let cursor_line = before.iter().filter(|byte| **byte == b'\n').count();
+            let scroll_line = cursor_line.saturating_sub(5);
+            for (line, part) in text.split('\n').skip(scroll_line).take(6).enumerate() {
+                display_draw_text(address,pitch,width,height,x+12,top+132+line as u64*28,part,palette.text);
+            }
             let column = before.iter().rposition(|byte| *byte == b'\n')
                 .map(|last| before.len() - last - 1).unwrap_or(before.len());
-            if line < 6 {
+            let visible_line = cursor_line.saturating_sub(scroll_line);
+            if visible_line < 6 {
                 let caret_x = x + 12 + (column as u64 * 10).min(content_width.saturating_sub(28));
-                display_fill_rect(address,pitch,width,height,caret_x,top+132+line as u64*28,2,18,palette.accent);
+                display_fill_rect(address,pitch,width,height,caret_x,top+132+visible_line as u64*28,2,18,palette.accent);
             }
         } else {
             let mut contents = [0u8; 512];
